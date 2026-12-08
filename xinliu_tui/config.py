@@ -32,7 +32,8 @@ class Config:
     scheme: str = "direct"  # direct | demo | chord
     dict_path: str = ""
     map_path: str = ""
-    auto_commit_lengths: list[int] = field(default_factory=lambda: [1, 3, 4])
+    auto_commit_lengths: list[int] = field(default_factory=lambda: [1, 2, 3, 4])
+    auto_commit_delay_ms: int = 500
     max_candidates: int = 8
     # storage
     data_dir: str = str(APP_DIR)
@@ -71,6 +72,7 @@ class Config:
         self.auto_commit_lengths = sorted(
             {int(x) for x in self.auto_commit_lengths if int(x) > 0}
         )
+        self.auto_commit_delay_ms = max(50, min(5000, int(self.auto_commit_delay_ms)))
         return self
 
     def to_toml(self) -> str:
@@ -96,6 +98,7 @@ class Config:
             f"dict = {q(self.dict_path)}",
             f"map = {q(self.map_path)}",
             "auto_commit_lengths = [" + ", ".join(map(str, self.auto_commit_lengths)) + "]",
+            f"auto_commit_delay_ms = {self.auto_commit_delay_ms}",
             f"max_candidates = {self.max_candidates}",
             "",
             "[storage]",
@@ -141,6 +144,9 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
         cfg.auto_commit_lengths = [
             int(x) for x in scheme.get("auto_commit_lengths", cfg.auto_commit_lengths)
         ]
+    cfg.auto_commit_delay_ms = int(
+        scheme.get("auto_commit_delay_ms", cfg.auto_commit_delay_ms)
+    )
     cfg.max_candidates = int(scheme.get("max_candidates", cfg.max_candidates))
     cfg.data_dir = str(storage.get("data_dir", cfg.data_dir))
     cfg.save_history = bool(storage.get("save_history", cfg.save_history))

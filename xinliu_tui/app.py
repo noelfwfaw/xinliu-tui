@@ -87,6 +87,16 @@ class App:
                 events = self.backend.poll(timeout=0.02)
                 now = time.perf_counter()
                 self.state.tick(now)
+                if (
+                    self.state.engine is not None
+                    and not self.state.paused
+                    and not self.state.finished
+                    and self.state.overlay is None
+                    and not self.state.tracker.busy
+                ):
+                    auto = self.state.engine.tick(now)
+                    if auto is not None and auto.committed:
+                        self._apply_engine(auto, now)
                 for ev in events:
                     self.handle(ev, now)
                 if self.state.finished and not self._saved:
@@ -466,7 +476,7 @@ class App:
             "tab",
         ):
             return
-        res = eng.feed_stroke([k.key for k in stroke.keys])
+        res = eng.feed_stroke([k.key for k in stroke.keys], now)
         stroke.codes = list(res.codes)
         stroke.committed = res.committed
         self._apply_engine(res, now)

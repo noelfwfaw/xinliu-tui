@@ -9,6 +9,7 @@ Scheme-specific extras (candidate paging, tone keys, etc.) are out of scope.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import time
 
 from .chordmap import ChordMap, CodeTable
 
@@ -51,10 +52,16 @@ class CodeInputEngine:
         chord_map: ChordMap,
         auto_commit_lengths: list[int] | None = None,
         max_candidates: int = 8,
+        auto_commit_delay_ms: int = 500,
     ):
         self.table = table
         self.chord_map = chord_map
-        self.auto_commit_lengths = set(auto_commit_lengths or [1, 3, 4])
+        # These lengths auto-commit only when the code is a prefix of a longer
+        # code, and only after a short pause.  Terminal codes always commit.
+        self.auto_commit_lengths = set(
+            [1, 2, 3, 4] if auto_commit_lengths is None else auto_commit_lengths
+        )
+        self.auto_commit_delay = max(0.05, auto_commit_delay_ms / 1000.0)
         self.max_candidates = max_candidates
         self.tokens: list[str] = []
         self.candidates: list[str] = []
@@ -62,6 +69,10 @@ class CodeInputEngine:
         self.last_word = ""
         self.unknown_chords: dict[str, int] = {}
         self.history: list[tuple[str, str]] = []
+        self._pending_deadline: float | None = None
+        self._pending_code = ""
+        self._pending_candidates: list[str] = []
+        self._pending_codes: list[str] = []
 
     @property
     def buffer(self) -> str:
@@ -76,8 +87,37 @@ class CodeInputEngine:
         self.candidates.clear()
         self.last_code = ""
         self.last_word = ""
+        self._clear_pending()
 
-    def feed_stroke(self, keys: list[str] | tuple[str, ...]) -> EngineResult:
+    def _clear_pending(self) -> None:
+        self._pending_deadline = None
+        self._pending_code = ""
+        self._pending_candidates = []
+        self._pending_codes = []
+
+    def tick(self, now: float | None = None) -> EngineResult | None:
+        """Commit a deferred prefix code when the user has paused."""
+        if self._pending_deadline is None:
+            return None
+        now = time.perf_counter() if now is None else now
+        if now < self._pending_deadline:
+            return None
+        code = self._pending_code
+        candidates = self._pending_candidates
+        codes = self._pending_codes
+        self._clear_pending()
+        self.candidates = list(candidates)
+        if not candidates:
+            return None
+        result = self._commit(0)
+        result.code = code
+        result.codes = list(codes)
+        return result
+
+    def feed_stroke(
+        self, keys: list[str] | tuple[str, ...], now: float | None = None
+    ) -> EngineResult:
+        self._clear_pending()
         decoded = self.chord_map.decode(keys)
         if not decoded.matched:
             key_text = "".join(sorted(keys))
@@ -107,14 +147,13 @@ class CodeInputEngine:
                 codes=list(decoded.codes),
             )
             return result
-        result = self._maybe_commit()
+        result = self._maybe_commit(now)
         result.codes = list(decoded.codes)
         return result
 
     # -- actions -------------------------------------------------------
     def space(self) -> EngineResult:
-        if self.candidates:
-            return self._commit(0)
+        self._clear_pending()
         if self.buffer:
             exact = self.table.lookup(self.buffer)
             if exact:
@@ -132,14 +171,18 @@ class CodeInputEngine:
             bad = self.buffer
             self.reset()
             return EngineResult(unknown=True, message=f"码表无此码 {bad}")
+        if self.candidates:
+            return self._commit(0)
         return EngineResult()
 
     def select(self, index: int) -> EngineResult:
+        self._clear_pending()
         if 0 <= index < len(self.candidates):
             return self._commit(index)
         return EngineResult(message="没有这个候选")
 
     def backspace(self) -> EngineResult:
+        self._clear_pending()
         if self.tokens:
             self.tokens.pop()
             self._evaluate(clear_on_miss=False)
@@ -168,7 +211,7 @@ class CodeInputEngine:
             if clear_on_miss and not (len(code) == 1 and code in PUNCT):
                 self.tokens.clear()
 
-    def _maybe_commit(self) -> EngineResult:
+    def _maybe_commit(self, now: float | None = None) -> EngineResult:
         code = self.buffer
         if not code:
             return EngineResult()
@@ -176,8 +219,24 @@ class CodeInputEngine:
         prefix = self.table.has_prefix(code)
         if exact:
             self.candidates = exact[: self.max_candidates]
-            if len(code) in self.auto_commit_lengths:
+            if not prefix:
+                # The code cannot be extended: commit it immediately.  This is
+                # what makes 简码/一简 and complete 二字词/四字词 feel direct.
                 return self._commit(0)
+            if len(code) in self.auto_commit_lengths:
+                # A valid short code that is also the prefix of a longer one.
+                # Do not consume it immediately: wait a moment for the next
+                # chord, otherwise a full code can never be typed.
+                now = time.perf_counter() if now is None else now
+                self._pending_deadline = now + self.auto_commit_delay
+                self._pending_code = code
+                self._pending_candidates = list(self.candidates)
+                self._pending_codes = list(self.tokens)
+                return EngineResult(
+                    buffer=code,
+                    steps=self.steps,
+                    candidates=list(self.candidates),
+                )
             return EngineResult(
                 buffer=code,
                 steps=self.steps,
@@ -207,6 +266,7 @@ class CodeInputEngine:
         self.history.append((code, word))
         self.tokens.clear()
         self.candidates.clear()
+        self._clear_pending()
         return EngineResult(committed=word, code=code, buffer="", steps=0)
 
     def _commit_literal(self, text: str) -> EngineResult:
@@ -215,6 +275,7 @@ class CodeInputEngine:
         self.history.append((text, text))
         self.tokens.clear()
         self.candidates.clear()
+        self._clear_pending()
         return EngineResult(committed=text, code=text, buffer="", steps=0)
 
     def pending_text(self) -> str:
@@ -229,10 +290,17 @@ def load_engine(
     map_path: str,
     auto_commit_lengths: list[int] | None = None,
     max_candidates: int = 8,
+    auto_commit_delay_ms: int = 500,
 ) -> CodeInputEngine:
     table = CodeTable.load(dict_path)
     chord_map = ChordMap.load(map_path)
-    return CodeInputEngine(table, chord_map, auto_commit_lengths, max_candidates)
+    return CodeInputEngine(
+        table,
+        chord_map,
+        auto_commit_lengths,
+        max_candidates,
+        auto_commit_delay_ms,
+    )
 
 
 @dataclass

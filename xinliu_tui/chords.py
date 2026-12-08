@@ -233,6 +233,11 @@ class ChordTracker:
         return stroke
 
     @property
+    def busy(self) -> bool:
+        """True while at least one key of the current stroke is still held."""
+        return self._current is not None
+
+    @property
     def last_stroke(self) -> Stroke | None:
         return self._current or (self.completed[-1] if self.completed else None)
 

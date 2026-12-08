@@ -63,7 +63,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--sulubao", metavar="ROOT", help="读取本机速录宝目录中的词库和键位（不复制文件）")
     p.add_argument("--dict", dest="dict_path", metavar="PATH", help="码表文件（code word...）")
     p.add_argument("--map", dest="map_path", metavar="PATH", help="并击键位文件（chord=code）")
-    p.add_argument("--auto-commit", metavar="LIST", help="自动上屏码长，例如 1,3,4")
+    p.add_argument("--auto-commit", metavar="LIST", help="前缀短码延迟上屏的码长，例如 1,3,4")
+    p.add_argument("--auto-delay", type=int, metavar="MS", help="前缀短码等待下一击的毫秒数（默认 500）")
     p.add_argument("--max-candidates", type=int, help="候选显示数量")
     p.add_argument("--theme", choices=sorted(PALETTES), help="配色")
     p.add_argument("--gap", type=int, help="并击合并阈值（毫秒）")
@@ -111,6 +112,8 @@ def _apply_args(cfg: Config, args: argparse.Namespace) -> Config:
         cfg.auto_commit_lengths = [
             int(x) for x in args.auto_commit.replace(" ", ",").split(",") if x.strip()
         ]
+    if args.auto_delay:
+        cfg.auto_commit_delay_ms = args.auto_delay
     if args.max_candidates:
         cfg.max_candidates = args.max_candidates
     return cfg.normalized()
@@ -171,6 +174,7 @@ def _load_engine(args: argparse.Namespace, cfg: Config, console: Console):
             map_path,
             cfg.auto_commit_lengths,
             cfg.max_candidates,
+            cfg.auto_commit_delay_ms,
         )
     except Exception as exc:  # noqa: BLE001 - show a usable message
         console.print(f"[red]加载码表失败：{exc}[/red]")
