@@ -21,8 +21,7 @@ from .history import load_index
 from .input import open_input
 from .input.base import FakeInput, InputUnavailable
 from .render import build_layout
-from .schemes import ChordMap, CodeTable, find_sulubao_scheme, load_engine
-from .words import WordSegmenter
+from .schemes import ChordMap, find_sulubao_scheme, load_engine
 from .state import AppState
 from .themes import PALETTES, get_palette, rich_theme
 from .typing import TypingSession
@@ -62,13 +61,14 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--random", action="store_true", help="随机选择内置文章")
     p.add_argument("--mode", choices=["direct", "demo", "chord"], default=None, help="输入模式")
     p.add_argument("--demo", action="store_true", help="等价于 --mode demo --article 并击演示")
-    p.add_argument("--sulubao", metavar="ROOT", help="读取本机速录宝词库/键位，用于外接输入法统计（不改成内置输入）")
+    p.add_argument("--sulubao", metavar="ROOT", help="读取本机速录宝键位，用于给外接输入法的物理击标注码元")
     p.add_argument("--dict", dest="dict_path", metavar="PATH", help="词库/码表文件（code word...）")
     p.add_argument("--map", dest="map_path", metavar="PATH", help="并击键位文件（chord=code），仅用于标注")
     p.add_argument("--no-hook", action="store_true", help="禁用底层键盘 hook（只保留文本模式）")
     p.add_argument("--hook-all", action="store_true", help="不检查前台窗口标题，记录所有物理按键（排障用）")
     p.add_argument("--auto-commit", metavar="LIST", help="前缀短码延迟上屏的码长，例如 1,3,4")
     p.add_argument("--auto-delay", type=int, metavar="MS", help="前缀短码等待下一击的毫秒数（默认 500）")
+    p.add_argument("--ime-gap", type=int, metavar="MS", help="连续上屏字符合并为一个词的时间窗（默认 120ms）")
     p.add_argument("--max-candidates", type=int, help="候选显示数量")
     p.add_argument("--theme", choices=sorted(PALETTES), help="配色")
     p.add_argument("--gap", type=int, help="并击合并阈值（毫秒）")
@@ -119,6 +119,8 @@ def _apply_args(cfg: Config, args: argparse.Namespace) -> Config:
         ]
     if args.auto_delay:
         cfg.auto_commit_delay_ms = args.auto_delay
+    if args.ime_gap:
+        cfg.ime_word_gap_ms = args.ime_gap
     if args.max_candidates:
         cfg.max_candidates = args.max_candidates
     return cfg.normalized()
@@ -200,20 +202,11 @@ def _load_scheme(
         )
         return engine, "chord", scheme_name, None, engine.chord_map
 
-    # External IME mode: words for 打词 and key map for chord annotation only.
-    word_segmenter = None
+    # External IME mode: 打词 is detected from multi-character IME commits;
+    # the key map is only for annotating chord codes.
     chord_map = None
     scheme_name = "direct"
     if dict_path:
-        console.print(f"[dim]加载词库用于打词统计 {dict_path} …[/dim]")
-        try:
-            table = CodeTable.load(dict_path)
-            word_segmenter = WordSegmenter.from_code_table(table, target_text)
-            console.print(
-                f"[dim]词库 {len(table)} 条，本文词表 {len(word_segmenter.words)} 个[/dim]"
-            )
-        except Exception as exc:  # noqa: BLE001
-            console.print(f"[yellow]词库加载失败，打词将显示为 —：{exc}[/yellow]")
         scheme_name = Path(dict_path).parent.name or "external"
     if map_path:
         try:
@@ -221,7 +214,7 @@ def _load_scheme(
             console.print(f"[dim]键位映射 {len(chord_map)} 条（仅用于并击标注）[/dim]")
         except Exception as exc:  # noqa: BLE001
             console.print(f"[yellow]键位加载失败，并击码将为空：{exc}[/yellow]")
-    return None, "direct", scheme_name, word_segmenter, chord_map
+    return None, "direct", scheme_name, None, chord_map
 
 
 def _print_articles(library: ArticleLibrary, console: Console) -> None:
@@ -594,7 +587,6 @@ def main(argv: list[str] | None = None) -> int:
         backend=backend,
         library=library,
         hook=hook,
-        word_segmenter=word_segmenter,
         chord_map=chord_map,
     )
     app.state.now = time.perf_counter()

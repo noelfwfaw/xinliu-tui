@@ -40,7 +40,6 @@ class App:
         backend: InputBackend | None = None,
         library: ArticleLibrary | None = None,
         hook=None,
-        word_segmenter=None,
         chord_map=None,
     ):
         self.console = console
@@ -50,9 +49,13 @@ class App:
         self.palette = get_palette(cfg.theme)
         self.backend = backend
         self.hook = hook
-        self.word_segmenter = word_segmenter
         self.chord_map = chord_map
         self.hook_active = False
+        self._ime_group: list[str] = []
+        self._ime_group_last = 0.0
+        self._ime_words = 0
+        self._ime_chars = 0
+        self._ime_gap = cfg.ime_word_gap_ms / 1000.0
         input_name = "simulated" if isinstance(backend, FakeInput) else (
             "fallback" if getattr(backend, "synthetic", False) else (
                 "windows+hook" if hook is not None else "windows"
@@ -71,7 +74,7 @@ class App:
             scheme_name=scheme_name,
             engine=engine,
             input_name=input_name,
-            words_available=word_segmenter is not None or engine is not None,
+            words_available=engine is not None or hook is not None,
         )
         self._quit = False
         self._saved = False
@@ -303,9 +306,25 @@ class App:
             self.state.session.type_char(ev.char, ev.t, via="console")
             self._after_char()
 
+    def _flush_ime_group(self) -> None:
+        if len(self._ime_group) >= 2:
+            self._ime_words += 1
+            self._ime_chars += len(self._ime_group)
+            self.state.session.daci_override = self._ime_words
+            self.state.session.daci_chars_override = self._ime_chars
+        self._ime_group.clear()
+        self.state.session.daci_override = self._ime_words
+        self.state.session.daci_chars_override = self._ime_chars
+
     def _handle_ime_text(self, ev: KeyEvent, now: float) -> None:
         if not ev.down or not ev.char or not is_printable_char(ev.char):
             return
+        if self.state.engine is None:
+            if self._ime_group and ev.t - self._ime_group_last > self._ime_gap:
+                self._flush_ime_group()
+            self._ime_group.append(ev.char)
+            self._ime_group_last = ev.t
+            self.state.words_available = True
         if not self.hook_active:
             self.state.text_only = True
             self.state.session.text_only = True
@@ -519,13 +538,24 @@ class App:
         self._last_click_t = now
         self._last_click_xy = (ev.x, ev.y)
         hit = self._hit_at(ev.x, ev.y)
+        self.log.debug(
+            "mouse hit=%s action=%s x=%s y=%s",
+            hit is not None,
+            getattr(hit, "action", None),
+            ev.x,
+            ev.y,
+        )
         if hit is not None:
             self._activate_hit(hit, now)
 
     def _hit_at(self, x: int, y: int):
-        for hit in reversed(self.state.hits):
-            if hit.contains(x, y):
-                return hit
+        # Some console hosts report one-based or border-offset cells.  Try the
+        # exact cell first, then the common one-cell variants.
+        for dx, dy in ((0, 0), (-1, -1), (0, -1), (-1, 0)):
+            px, py = x + dx, y + dy
+            for hit in reversed(self.state.hits):
+                if hit.contains(px, py):
+                    return hit
         return None
 
     def _activate_hit(self, hit, now: float) -> None:
@@ -731,19 +761,8 @@ class App:
     def _after_char(self) -> None:
         self.state.prompt_scroll = 0
         self.state.refresh_stats()
-        if (
-            self.state.session.finished
-            and self.state.engine is None
-            and self.word_segmenter is not None
-            and self.state.session.daci_override is None
-        ):
-            words, chars = self.word_segmenter.typed_word_stats(
-                self.state.segment, "".join(self.state.session.typed)
-            )
-            self.state.session.daci_override = words
-            self.state.session.daci_chars_override = chars
-            self.state.words_available = True
-            self.log.info("word segmentation: words=%s chars=%s", words, chars)
+        if self.state.session.finished and self.state.engine is None:
+            self._flush_ime_group()
         self.log.debug(
             "typing pos=%s/%s finished=%s overlay=%s wrong=%s",
             self.state.session.pos,
@@ -762,16 +781,18 @@ class App:
     # -- actions -------------------------------------------------------
     def restart(self) -> None:
         self.state.reset_run(self.state.segment, self.state.segment_index)
+        self._reset_ime_group()
         self.state.started_wall = time.time()
         self.state.started_perf = time.perf_counter()
         self.state.now = self.state.started_perf
         self._saved = False
         self.state.set_message("已重打本段")
 
-    def _refresh_words(self, segment: str) -> None:
-        if self.word_segmenter is not None:
-            self.word_segmenter = self.word_segmenter.for_text(segment)
-            self.state.words_available = True
+    def _reset_ime_group(self) -> None:
+        self._ime_group.clear()
+        self._ime_group_last = 0.0
+        self._ime_words = 0
+        self._ime_chars = 0
 
     def advance(self) -> None:
         """Go to the next segment of this article, else pick a new article."""
@@ -780,7 +801,7 @@ class App:
         if nxt < len(segs):
             self.state.segment_total = len(segs)
             self.state.reset_run(segs[nxt], nxt)
-            self._refresh_words(segs[nxt])
+            self._reset_ime_group()
             self.state.started_wall = time.time()
             self.state.started_perf = time.perf_counter()
             self.state.now = self.state.started_perf
@@ -806,7 +827,7 @@ class App:
         self.state.article = article
         self.state.segment_total = len(segs)
         self.state.reset_run(segs[0], 0)
-        self._refresh_words(segs[0])
+        self._reset_ime_group()
         self.state.started_wall = time.time()
         self.state.started_perf = time.perf_counter()
         self.state.now = self.state.started_perf
@@ -832,17 +853,8 @@ class App:
             return
         if self.state.session.pos == 0:
             return
-        if (
-            self.state.engine is None
-            and self.word_segmenter is not None
-            and self.state.session.daci_override is None
-        ):
-            words, chars = self.word_segmenter.typed_word_stats(
-                self.state.segment, "".join(self.state.session.typed)
-            )
-            self.state.session.daci_override = words
-            self.state.session.daci_chars_override = chars
-            self.state.words_available = True
+        if self.state.engine is None:
+            self._flush_ime_group()
         self.state.refresh_stats()
         started = datetime.fromtimestamp(self.state.started_wall)
         record = build_record(

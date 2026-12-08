@@ -21,6 +21,7 @@ class Config:
     chord_gap_ms: int = 60
     chord_max_span_ms: int = 120
     stroke_timeout_ms: int = 2500
+    ime_word_gap_ms: int = 120
     # ui
     theme: str = "classic"
     show_side_panel: bool = True
@@ -69,6 +70,7 @@ class Config:
             self.chord_gap_ms, min(600, int(self.chord_max_span_ms))
         )
         self.stroke_timeout_ms = max(500, min(10000, int(self.stroke_timeout_ms)))
+        self.ime_word_gap_ms = max(20, min(1000, int(self.ime_word_gap_ms)))
         self.refresh_hz = max(5, min(60, int(self.refresh_hz)))
         self.max_candidates = max(3, min(12, int(self.max_candidates)))
         self.auto_commit_lengths = sorted(
@@ -87,6 +89,7 @@ class Config:
             f"chord_gap_ms = {self.chord_gap_ms}",
             f"chord_max_span_ms = {self.chord_max_span_ms}",
             f"stroke_timeout_ms = {self.stroke_timeout_ms}",
+            f"ime_word_gap_ms = {self.ime_word_gap_ms}",
             f"segment_chars = {self.segment_chars}",
             f"target_speed = {self.target_speed}",
             f"articles_dir = {q(self.articles_dir)}",
@@ -135,6 +138,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
     cfg.chord_gap_ms = int(typing.get("chord_gap_ms", cfg.chord_gap_ms))
     cfg.chord_max_span_ms = int(typing.get("chord_max_span_ms", cfg.chord_max_span_ms))
     cfg.stroke_timeout_ms = int(typing.get("stroke_timeout_ms", cfg.stroke_timeout_ms))
+    cfg.ime_word_gap_ms = int(typing.get("ime_word_gap_ms", cfg.ime_word_gap_ms))
     cfg.segment_chars = int(typing.get("segment_chars", cfg.segment_chars))
     cfg.target_speed = float(typing.get("target_speed", cfg.target_speed))
     cfg.articles_dir = str(typing.get("articles_dir", cfg.articles_dir))

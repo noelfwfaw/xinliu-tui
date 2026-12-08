@@ -107,6 +107,25 @@ class INPUT_RECORD(ctypes.Structure):
     _fields_ = [("EventType", wintypes.WORD), ("Event", _EVENT_UNION)]
 
 
+class SMALL_RECT(ctypes.Structure):
+    _fields_ = [
+        ("Left", wintypes.SHORT),
+        ("Top", wintypes.SHORT),
+        ("Right", wintypes.SHORT),
+        ("Bottom", wintypes.SHORT),
+    ]
+
+
+class CONSOLE_SCREEN_BUFFER_INFO(ctypes.Structure):
+    _fields_ = [
+        ("dwSize", COORD),
+        ("dwCursorPosition", COORD),
+        ("wAttributes", wintypes.WORD),
+        ("srWindow", SMALL_RECT),
+        ("dwMaximumWindowSize", COORD),
+    ]
+
+
 _k32.GetStdHandle.argtypes = [wintypes.DWORD]
 _k32.GetStdHandle.restype = wintypes.HANDLE
 _k32.GetConsoleMode.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
@@ -129,6 +148,11 @@ _k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
 _k32.WaitForSingleObject.restype = wintypes.DWORD
 _k32.SetConsoleTitleW.argtypes = [wintypes.LPCWSTR]
 _k32.SetConsoleTitleW.restype = wintypes.BOOL
+_k32.GetConsoleScreenBufferInfo.argtypes = [
+    wintypes.HANDLE,
+    ctypes.POINTER(CONSOLE_SCREEN_BUFFER_INFO),
+]
+_k32.GetConsoleScreenBufferInfo.restype = wintypes.BOOL
 
 
 def enable_vt_output() -> bool:
@@ -278,6 +302,14 @@ class WindowsConsoleInput(InputBackend):
         ctrl_state = int(rec.dwControlKeyState)
         x = int(rec.dwMousePosition.X)
         y = int(rec.dwMousePosition.Y)
+        # Console mouse coordinates are screen-buffer coordinates; hit boxes
+        # are viewport-relative.  Subtract the visible window origin so clicks
+        # on the bottom toolbar work even when the terminal keeps scrollback.
+        info = CONSOLE_SCREEN_BUFFER_INFO()
+        h_out = getattr(self, "_h_out", None)
+        if h_out and _k32.GetConsoleScreenBufferInfo(h_out, ctypes.byref(info)):
+            x -= int(info.srWindow.Left)
+            y -= int(info.srWindow.Top)
         shift = bool(ctrl_state & SHIFT_PRESSED)
         ctrl = bool(ctrl_state & (LEFT_CTRL_PRESSED | RIGHT_CTRL_PRESSED))
         alt = bool(ctrl_state & (LEFT_ALT_PRESSED | RIGHT_ALT_PRESSED))

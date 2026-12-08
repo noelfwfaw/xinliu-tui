@@ -77,16 +77,12 @@ class AppFlowTests(unittest.TestCase):
         self.assertFalse(app.state.tracker.busy)
 
     def test_external_ime_hook_records_chords_and_words(self):
-        from xinliu_tui.schemes.chordmap import CodeTable
-        from xinliu_tui.words import WordSegmenter
-
         cfg = Config(save_history=False).normalized()
         lib = ArticleLibrary([])
         art = Article("我们", "我们")
         console = Console(theme=rich_theme(get_palette(cfg.theme)))
-        seg = WordSegmenter.from_code_table(CodeTable({"a": ["我们"]}))
         app = App(console, cfg, art, art.text, 0, 1, backend=FakeInput(),
-                  library=lib, word_segmenter=seg)
+                  library=lib)
         app.hook_active = True
         app.state.hook_active = True
         app.state.input_name = "windows+hook"
