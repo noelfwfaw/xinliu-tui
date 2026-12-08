@@ -28,6 +28,8 @@ class TypingSession:
     huigai: int = 0
     huiche: int = 0
     key_presses: int = 0
+    stroke_count: int = 0
+    stroke_based: bool = False
     key_counts: dict[str, int] = field(default_factory=dict)
     key_times: list[float] = field(default_factory=list)
     combo: int = 0
@@ -90,12 +92,22 @@ class TypingSession:
             return 0.0
         return self.correct_chars / sec * 60.0
 
+    @property
+    def input_count(self) -> int:
+        """Inputs used for 击键/码长: one chord counts once.
+
+        In 并击 a single input (一击) may be 2-6 physical keys.  Counting raw
+        keydowns would multiply 码长 and 击键 by the keys per chord, so hook
+        and code-table sessions switch to stroke counts.
+        """
+        return self.stroke_count if self.stroke_based else self.key_presses
+
     def jijian(self, now: float) -> float:
         sec = self.elapsed(now)
-        return self.key_presses / sec if sec > 0 else 0.0
+        return self.input_count / sec if sec > 0 else 0.0
 
     def machang(self) -> float:
-        return self.key_presses / self.typed_len if self.typed_len else 0.0
+        return self.input_count / self.typed_len if self.typed_len else 0.0
 
     def key_accuracy(self) -> float:
         total = len(self.events)
@@ -198,6 +210,7 @@ class TypingSession:
         self.huigai = 0
         self.huiche = 0
         self.key_presses = 0
+        self.stroke_count = 0
         self.key_counts.clear()
         self.key_times.clear()
         self.combo = 0
@@ -266,6 +279,8 @@ class TypingSession:
             "huigai": self.huigai,
             "huiche": self.huiche,
             "key_presses": self.key_presses,
+            "strokes": self.stroke_count,
+            "stroke_based": self.stroke_based,
             "max_combo": self.max_combo,
             "daci": (
                 self.daci_override

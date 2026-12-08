@@ -99,7 +99,7 @@ class AppState:
 
     def jijian(self) -> float:
         sec = self.elapsed()
-        return self.session.key_presses / sec if sec > 0 else 0.0
+        return self.session.input_count / sec if sec > 0 else 0.0
 
     def set_message(self, text: str, seconds: float = 3.0) -> None:
         self.message = text
@@ -119,6 +119,9 @@ class AppState:
             self.config.chord_gap_ms,
             self.config.chord_max_span_ms,
         )
+        # 并击/码表输入按“击”计；普通串击仍按物理键计，因为一串就是 1 击。
+        self.session.stroke_based = self.hook_active or self.engine is not None
+        self.session.stroke_count = self.stats.strokes
         self._dirty = True
 
     def tick(self, now: float) -> None:

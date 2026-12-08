@@ -76,6 +76,8 @@ class App:
             input_name=input_name,
             words_available=engine is not None or hook is not None,
         )
+        # 并击/码表模式先按“击”显示；refresh_stats 会在 hook 启动失败时改回键。
+        self.state.session.stroke_based = engine is not None or hook is not None
         self._quit = False
         self._saved = False
         self._last_render = 0.0

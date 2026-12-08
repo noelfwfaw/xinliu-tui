@@ -216,11 +216,12 @@ def _metrics(state: AppState, width: int) -> RenderableType:
         s.daci_chars_override if s.daci_override is not None else s.daci_chars
     )
     daci_rate = 100.0 * daci_chars / s.target_len if s.target_len else 0.0
+    input_unit = "击" if s.stroke_based else "键"
     values = [
         ("速度", f"{state.speed():.1f}", "字/分"),
-        ("击键", dash if text_only else f"{state.jijian():.2f}", "" if text_only else "键/秒"),
+        ("击键", dash if text_only else f"{state.jijian():.2f}", "" if text_only else f"{input_unit}/秒"),
         ("字准" if text_only else "键准", f"{s.key_accuracy():.1f}", "%"),
-        ("码长", dash if text_only else f"{s.machang():.2f}", "" if text_only else "键/字"),
+        ("码长", dash if text_only else f"{s.machang():.2f}", "" if text_only else f"{input_unit}/字"),
         ("连击", f"{s.max_combo}", "x"),
         ("并击", dash if text_only else f"{st.chords}", "" if text_only else "次"),
         ("并击率", dash if text_only else f"{st.chord_rate:.1f}", "" if text_only else "%"),
@@ -578,10 +579,11 @@ def _result_panel(state: AppState, body_height: int = 30) -> Panel:
                 box=box.ROUNDED,
                 padding=(0, 1),
             )
+        input_unit = "击" if summary.get("stroke_based") else "键"
         pairs = [
             ("速度", f"{summary['speed']:.1f} 字/分", "并击", f"{st.chords} 次"),
-            ("击键", f"{summary['jijian']:.2f} 键/秒", "并击率", f"{st.chord_rate:.1f}%"),
-            ("码长", f"{summary['machang']:.2f} 键/字", "均击", f"{st.avg_keys_per_stroke:.2f}"),
+            ("击键", f"{summary['jijian']:.2f} {input_unit}/秒", "并击率", f"{st.chord_rate:.1f}%"),
+            ("码长", f"{summary['machang']:.2f} {input_unit}/字", "均击", f"{st.avg_keys_per_stroke:.2f}"),
             ("键准", f"{summary['key_accuracy']:.1f}%", "最大并击", f"{st.max_chord_keys} 键"),
             ("连击", f"{summary['max_combo']}", "双手率", f"{st.both_hands_rate:.0f}%"),
             ("用时", fmt_time(summary["time"]), "跨度中位", fmt_ms(st.span_p50_ms)),
@@ -608,11 +610,12 @@ def _result_panel(state: AppState, body_height: int = 30) -> Panel:
     left = Table.grid(padding=(0, 1))
     left.add_column(width=10, style="label")
     left.add_column(justify="right", style="value")
+    input_unit = "击" if summary.get("stroke_based") else "键"
     rows = [
         ("速度", f"{summary['speed']:.2f} 字/分"),
         ("WPM", f"{summary['wpm']:.2f}"),
-        ("击键", "—" if text_only else f"{summary['jijian']:.2f} 键/秒"),
-        ("码长", "—" if text_only else f"{summary['machang']:.2f} 键/字"),
+        ("击键", "—" if text_only else f"{summary['jijian']:.2f} {input_unit}/秒"),
+        ("码长", "—" if text_only else f"{summary['machang']:.2f} {input_unit}/字"),
         ("字准" if text_only else "键准", f"{summary['key_accuracy']:.2f}%"),
         ("正确率", f"{summary['accuracy']:.2f}%"),
         ("连击", f"{summary['max_combo']}"),
@@ -772,7 +775,12 @@ def _help_panel() -> Panel:
     rules.append("：连续正确的字数，不重置按键分组。\n", style="dim")
     rules.append(
         "并击率 = 并击击数 / 总击数；均击 = 键数 / 击数；"
-        "跨度 = 同击内首键到末键按下的时间差；按住 = 首键按下到末键抬起。",
+        "跨度 = 同击内首键到末键按下的时间差；按住 = 首键按下到末键抬起。\n",
+        style="dim",
+    )
+    rules.append(
+        "击键 = 击数 / 时间（击/秒）；码长 = 击数 / 字数（击/字）。"
+        "一击可含 2–6 个键，仍只算 1 击；物理键数另见“键数”。",
         style="dim",
     )
     rules.append("\n")

@@ -48,6 +48,17 @@ class TypingTests(unittest.TestCase):
         self.assertEqual(s.daci_chars, 2)
         self.assertEqual(len(s.word_commits), 1)
 
+    def test_stroke_based_jijian_and_machang(self):
+        s = TypingSession("abcd")
+        s.stroke_based = True
+        s.stroke_count = 2  # two chords produced four characters
+        for i, ch in enumerate("abcd"):
+            s.note_key("x", 1.0 + i * 0.1)
+            s.type_char(ch, 1.05 + i * 0.1)
+        self.assertAlmostEqual(s.machang(), 2 / 4)
+        self.assertAlmostEqual(s.jijian(1.4), 2 / 0.35)  # finishes at t=1.35
+        self.assertEqual(s.key_presses, 4)
+
 
 if __name__ == "__main__":
     unittest.main()
