@@ -281,7 +281,9 @@ class AppFlowTests(unittest.TestCase):
         self.assertEqual(app.state.article.category, "web")
         self.assertEqual(app.state.segment, web_art.text)
 
-    def test_f5_from_hook_opens_random(self):
+    def test_f5_draws_random_and_f9_opens_settings(self):
+        from unittest.mock import patch
+
         cfg = Config(save_history=False).normalized()
         lib = ArticleLibrary([])
         art = lib.get("并击演示")
@@ -289,10 +291,13 @@ class AppFlowTests(unittest.TestCase):
         app = App(console, cfg, art, art.text, 0, 1, backend=FakeInput(), library=lib)
         app.hook_active = True
         app.state.hook_active = True
-        app.handle(KeyEvent(1, 1.0, True, 0x74, 0, "", "f5", source="hook"), 1.0)
-        self.assertEqual(app.state.overlay, "random")
-        # A console duplicate of the same F5 must not toggle it closed.
-        app.handle(KeyEvent(2, 1.01, True, 0x74, 0, "", "f5"), 1.01)
+        with patch.object(app, "draw_random_web") as draw:
+            app.handle(KeyEvent(1, 1.0, True, 0x74, 0, "", "f5", source="hook"), 1.0)
+            self.assertEqual(draw.call_count, 1)
+            # A console duplicate of the same F5 must not draw twice.
+            app.handle(KeyEvent(2, 1.01, True, 0x74, 0, "", "f5"), 1.01)
+            self.assertEqual(draw.call_count, 1)
+        app.handle(KeyEvent(3, 1.5, True, 0x78, 0, "", "f9", source="hook"), 1.5)
         self.assertEqual(app.state.overlay, "random")
 
     def test_random_web_result_and_fallback(self):

@@ -270,6 +270,7 @@ class App:
                 "f4",
                 "f5",
                 "f6",
+                "f9",
             ):
                 self._global(ev, now)
                 return
@@ -353,7 +354,7 @@ class App:
             self._typing_key(ev, now)
 
     def _handle_hook_key(self, ev: KeyEvent, now: float) -> None:
-        if ev.key in ("f1", "f2", "f3", "f4", "f5", "f6"):
+        if ev.key in ("f1", "f2", "f3", "f4", "f5", "f6", "f9"):
             if ev.down and not ev.repeat:
                 self._global(ev, now)
             return
@@ -450,7 +451,7 @@ class App:
         if not ev.down or ev.repeat:
             return False
         key = ev.key
-        if key in ("f1", "f2", "f3", "f4", "f5", "f6"):
+        if key in ("f1", "f2", "f3", "f4", "f5", "f6", "f9"):
             # The hook and the console can deliver the same function key.
             # Handle the first and ignore the duplicate within 200 ms.
             if now - self._fkey_t.get(key, -99.0) < 0.2:
@@ -478,10 +479,13 @@ class App:
             self.toggle_articles()
             return True
         if key == "f5":
-            self.open_random()
+            self.draw_random_web()
             return True
         if key == "f6":
             self.open_web()
+            return True
+        if key == "f9":
+            self.open_random()
             return True
         if key == "f2":
             self.advance()

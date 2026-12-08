@@ -756,7 +756,8 @@ def _help_panel() -> Panel:
         ("F2", "下一段 / 换文"),
         ("F3", "历史成绩"),
         ("F4", "文章库（可点击载入）"),
-        ("F5", "随机文段（优先联网抓取，可设字数）"),
+        ("F5", "随机联网抽一段"),
+        ("F9", "随机字数设置"),
         ("F6", "网络文章（粘贴链接抓取，仅本次内存）"),
         ("Ctrl+P", "暂停 / 继续"),
         ("Ctrl+↑/↓", "调整跟打框 / 输入框高度"),
@@ -912,7 +913,7 @@ def _random_panel(state: AppState, top: int, width: int) -> Panel:
     lib.append(f" · 共 {total} 字", style="dim")
     lines.append(lib)
     lines.append(
-        Text("优先从网上随机抓取，失败时改用本地文章；只存本次内存。", style="dim")
+        Text("优先从网上随机抓取，失败时改用本地文章；只存本次内存。F9 再次打开。", style="dim")
     )
     return Panel(
         Group(*lines),
