@@ -588,6 +588,7 @@ class App:
     def draw_random_web(self) -> None:
         if self.web.busy:
             self.state.random_status = "已有抓取任务在运行"
+            self.state.set_message("已有抓取任务在运行", 3.0)
             self.state._dirty = True
             return
         self.state.random_status = "正在网上抓取…"
@@ -595,6 +596,7 @@ class App:
         self.state._dirty = True
         if not self.web.start_random(self.cfg.random_chars):
             self.state.random_status = "已有抓取任务在运行"
+            self.state.set_message("已有抓取任务在运行", 3.0)
             self.state._dirty = True
 
     def load_passage(self, article: Article, text: str) -> None:
