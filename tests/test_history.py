@@ -62,6 +62,37 @@ class HistoryTests(unittest.TestCase):
                 sess = json.load(f)
             self.assertEqual(sess["mode"], "direct")
             self.assertEqual(sess["summary"]["length"], 3)
+            self.assertFalse(sess["text_only"])
+            self.assertTrue(sess["chord_stats"]["available"])
+
+    def test_text_only_record_marks_chords_unavailable(self):
+        with tempfile.TemporaryDirectory() as td:
+            cfg = Config(data_dir=td).normalized()
+            article = Article(title="文本", text="测试")
+            session = TypingSession("测试")
+            session.text_only = True
+            session.type_text("测试", 1.2)
+            stats = ChordStats.compute([], [], 2, 60, 120)
+            record = build_record(
+                article=article,
+                segment="测试",
+                segment_index=0,
+                session=session,
+                stats=stats,
+                strokes=[],
+                raw_events=[],
+                cfg=cfg,
+                mode="direct",
+                scheme_name="direct",
+                speed_series=[],
+                jijian_series=[],
+                jianzhun_series=[],
+                now=1.3,
+            )
+            self.assertTrue(record["text_only"])
+            self.assertFalse(record["chord_stats"]["available"])
+            self.assertEqual(record["chord_stats"]["reason"], "external_ime_text")
+            self.assertIn("文本模式", record["grade_text"])
 
 
 if __name__ == "__main__":

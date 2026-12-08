@@ -71,6 +71,8 @@ class AppFlowTests(unittest.TestCase):
         ev = KeyEvent(1, 1.0, True, 0xE7, 0, "并", "并", injected=True)
         app.handle(ev, 1.0)
         self.assertTrue(app.state.ime_warning)
+        self.assertTrue(app.state.text_only)
+        self.assertTrue(app.state.session.text_only)
         self.assertEqual(app.state.session.pos, 1)
         self.assertFalse(app.state.tracker.busy)
 

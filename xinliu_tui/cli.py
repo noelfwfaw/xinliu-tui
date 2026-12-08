@@ -211,6 +211,7 @@ def _report(path: str, console: Console) -> int:
         return 2
     summary = data.get("summary", {})
     stats = data.get("chord_stats", {})
+    text_only = bool(data.get("text_only") or summary.get("text_only"))
     meta = Table.grid(padding=(0, 2))
     meta.add_column(style="label")
     meta.add_column(style="value")
@@ -219,6 +220,11 @@ def _report(path: str, console: Console) -> int:
     meta.add_row("时间", str(data.get("started_at", "")))
     meta.add_row("阈值", f"gap {data.get('chord_gap_ms', '?')}ms · max span {data.get('chord_max_span_ms', '?')}ms")
     console.print(meta)
+    if text_only:
+        console.print(
+            "[yellow]外部输入法文本模式：未捕获物理键，"
+            "并击/键位/码长/打词不可用。[/yellow]"
+        )
 
     perf = Table(box=None, padding=(0, 1))
     perf.add_column("指标", style="label")

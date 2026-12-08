@@ -99,6 +99,17 @@ class RenderTests(unittest.TestCase):
         self.assertIn("并击明细", text)
         self.assertIn("键数分布", text)
 
+    def test_text_only_results_are_not_fake_zeros(self):
+        state = make_state()
+        state.text_only = True
+        state.session.text_only = True
+        state.session.type_char("a", 1.0)
+        text = self.render(state, height=38, overlay="results")
+        self.assertIn("文本模式", text)
+        self.assertIn("打词", text)
+        self.assertIn("—", text)
+        self.assertIn("并击数据（不可用）", text)
+
 
 if __name__ == "__main__":
     unittest.main()

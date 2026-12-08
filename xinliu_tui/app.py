@@ -188,13 +188,16 @@ class App:
             # accept the committed text as a fallback, but warn that the
             # built-in chord mapping cannot see the original keys.
             if ev.down and ev.char and is_printable_char(ev.char):
+                self.state.text_only = True
+                self.state.session.text_only = True
                 if self.state.engine is not None:
                     self.state.ime_warning = True
                     self.state.set_message(
                         "输入法正在注入字符：请退出速录宝/切英文，内置码表需要物理键",
                         8.0,
                     )
-                self.state.session.note_key(ev.key, ev.t)
+                # Do not count injected text as a physical key: otherwise
+                # keys/strokes/均击/码长 become mathematically inconsistent.
                 self.state.session.type_text(ev.char, ev.t, via="ime")
                 self._after_char()
             return

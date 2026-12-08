@@ -99,13 +99,22 @@ def build_record(
     key_press_count = {
         hyper_key_name(k): v for k, v in session.key_counts.items()
     }
-    grade = (
-        f"第{segment_index + 1}段 速度{summary['speed']:.2f} "
-        f"({summary['wpm']:.2f}WPM) 击键{summary['jijian']:.2f} "
-        f"码长{summary['machang']:.2f} 键准{summary['key_accuracy']:.2f}% "
-        f"并击{stats.chords} 并击率{stats.chord_rate:.1f}% "
-        f"键数{summary['key_presses']} 连击{summary['max_combo']}"
-    )
+    text_only = bool(session.text_only)
+    if text_only:
+        grade = (
+            f"第{segment_index + 1}段 速度{summary['speed']:.2f} "
+            f"({summary['wpm']:.2f}WPM) 字数{summary['length']} "
+            f"正确率{summary['accuracy']:.2f}% "
+            f"[文本模式：未捕获物理键，并击/键位/码长/打词不可用]"
+        )
+    else:
+        grade = (
+            f"第{segment_index + 1}段 速度{summary['speed']:.2f} "
+            f"({summary['wpm']:.2f}WPM) 击键{summary['jijian']:.2f} "
+            f"码长{summary['machang']:.2f} 键准{summary['key_accuracy']:.2f}% "
+            f"并击{stats.chords} 并击率{stats.chord_rate:.1f}% "
+            f"键数{summary['key_presses']} 连击{summary['max_combo']}"
+        )
     stamp = _stamp(started_at)
     record = {
         # Hyper-compatible core fields
@@ -142,10 +151,16 @@ def build_record(
         "equivalent_machang": stats.equiv_machang,
         "equivalent_rhythm_cv": stats.rhythm_cv,
         # 并击 extension
+        "text_only": text_only,
         "sticky": stats.chords,
         "chords": chord_only,
         "strokes": chord_dicts,
-        "chord_stats": stats.to_dict(),
+        "chord_stats": {
+            **stats.to_dict(),
+            "available": not text_only,
+            "reason": "external_ime_text" if text_only else "",
+        },
+        "daci_available": not text_only,
         "chord_gap_ms": cfg.chord_gap_ms,
         "chord_max_span_ms": cfg.chord_max_span_ms,
         # context
@@ -234,6 +249,7 @@ def save_session(
         "key_accuracy": record.get("jianzhun"),
         "chords": record.get("sticky"),
         "chord_rate": record.get("chord_stats", {}).get("chord_rate"),
+        "text_only": record.get("text_only"),
         "length": record.get("length"),
         "time": record.get("time"),
         "session_file": str(session_path),

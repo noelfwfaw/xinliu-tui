@@ -423,7 +423,8 @@ class ChordStats:
             out.span_histogram[_span_bucket(s.span_ms)] += 1
 
         out.chord_rate = 100.0 * out.chords / out.strokes if out.strokes else 0.0
-        out.avg_keys_per_stroke = out.keys / out.strokes if out.strokes else 0.0
+        stroke_keys = sum(s.n_keys for s in sl)
+        out.avg_keys_per_stroke = stroke_keys / out.strokes if out.strokes else 0.0
         out.avg_keys_per_chord = (
             out.keys_in_chords / out.chords if out.chords else 0.0
         )

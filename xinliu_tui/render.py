@@ -196,17 +196,19 @@ def metric_columns(width: int) -> int:
 def _metrics(state: AppState, width: int) -> RenderableType:
     s = state.session
     st = state.stats
+    text_only = state.text_only or s.text_only
+    dash = "—"
     values = [
         ("速度", f"{state.speed():.1f}", "字/分"),
-        ("击键", f"{state.jijian():.2f}", "键/秒"),
-        ("键准", f"{s.key_accuracy():.1f}", "%"),
-        ("码长", f"{s.machang():.2f}", "键/字"),
+        ("击键", dash if text_only else f"{state.jijian():.2f}", "" if text_only else "键/秒"),
+        ("字准" if text_only else "键准", f"{s.key_accuracy():.1f}", "%"),
+        ("码长", dash if text_only else f"{s.machang():.2f}", "" if text_only else "键/字"),
         ("连击", f"{s.max_combo}", "x"),
-        ("并击", f"{st.chords}", "次"),
-        ("并击率", f"{st.chord_rate:.1f}", "%"),
-        ("均击", f"{st.avg_keys_per_stroke:.2f}", "键/击"),
-        ("峰击", f"{st.peak_kps:.1f}", "键/秒"),
-        ("键数", f"{s.key_presses}", "键"),
+        ("并击", dash if text_only else f"{st.chords}", "" if text_only else "次"),
+        ("并击率", dash if text_only else f"{st.chord_rate:.1f}", "" if text_only else "%"),
+        ("均击", dash if text_only else f"{st.avg_keys_per_stroke:.2f}", "" if text_only else "键/击"),
+        ("峰击", dash if text_only else f"{st.peak_kps:.1f}", "" if text_only else "键/秒"),
+        ("键数", dash if text_only else f"{s.key_presses}", "" if text_only else "键"),
     ]
     cols = metric_columns(width)
     table = Table.grid(expand=True, padding=(0, 2))
@@ -444,6 +446,11 @@ def _footer(state: AppState, width: int, height: int) -> RenderableType:
             "⚠ 输入法正在注入字符：请退出速录宝/切英文，内置码表需要物理键",
             style="warning",
         )
+    elif state.text_only:
+        line1.append(
+            "文本输入模式：未捕获物理键，并击/键位/码长/打词不可用",
+            style="warning",
+        )
     elif eng is not None and eng.candidates:
         line1.append("候选 ", style="label")
         x = cell_len("候选 ")
@@ -490,10 +497,21 @@ def _footer(state: AppState, width: int, height: int) -> RenderableType:
     return Group(line1, line2)
 
 
+def _text_only_grade(state: AppState, summary: dict) -> str:
+    target = f"/{state.config.target_speed:.2f}" if state.config.target_speed else ""
+    return (
+        f"第{state.segment_index + 1}段 速度{summary['speed']:.2f}{target} "
+        f"字数{summary['length']} 用时{fmt_time(summary['time'])} "
+        f"正确率{summary['accuracy']:.1f}% "
+        f"[文本模式：未捕获物理键，并击/键位/码长/打词不可用]"
+    )
+
+
 def _result_panel(state: AppState, body_height: int = 30) -> Panel:
     s = state.session
     st = state.stats
     summary = s.summary(state.now)
+    text_only = state.text_only or s.text_only
     compact = body_height < 26
     if compact:
         t = Table.grid(expand=True, padding=(0, 2))
@@ -501,6 +519,28 @@ def _result_panel(state: AppState, body_height: int = 30) -> Panel:
         t.add_column(justify="right", style="value")
         t.add_column(width=12, style="label")
         t.add_column(justify="right", style="value")
+        if text_only:
+            pairs = [
+                ("速度", f"{summary['speed']:.1f} 字/分", "字数", f"{summary['length']}"),
+                ("字准", f"{summary['key_accuracy']:.1f}%", "用时", fmt_time(summary["time"])),
+                ("连击", f"{summary['max_combo']}", "回改", f"{summary['huigai']}"),
+                ("打词", "—需码表模式", "退格", f"{summary['backspaces']}"),
+            ]
+            for a, b, c, d in pairs:
+                t.add_row(a, b, c, d)
+            grade = Text(_text_only_grade(state, summary), style="warning")
+            return Panel(
+                Group(
+                    t,
+                    Text("外部输入法文本模式：并击/键位/码长/打词未采集", style="warning"),
+                    grade,
+                    Text("R 重打  N 下一篇  H 历史  Esc 退出", style="dim"),
+                ),
+                title=Text("本段成绩", style="title"),
+                border_style="warning",
+                box=box.ROUNDED,
+                padding=(0, 1),
+            )
         pairs = [
             ("速度", f"{summary['speed']:.1f} 字/分", "并击", f"{st.chords} 次"),
             ("击键", f"{summary['jijian']:.2f} 键/秒", "并击率", f"{st.chord_rate:.1f}%"),
@@ -534,9 +574,9 @@ def _result_panel(state: AppState, body_height: int = 30) -> Panel:
     rows = [
         ("速度", f"{summary['speed']:.2f} 字/分"),
         ("WPM", f"{summary['wpm']:.2f}"),
-        ("击键", f"{summary['jijian']:.2f} 键/秒"),
-        ("码长", f"{summary['machang']:.2f} 键/字"),
-        ("键准", f"{summary['key_accuracy']:.2f}%"),
+        ("击键", "—" if text_only else f"{summary['jijian']:.2f} 键/秒"),
+        ("码长", "—" if text_only else f"{summary['machang']:.2f} 键/字"),
+        ("字准" if text_only else "键准", f"{summary['key_accuracy']:.2f}%"),
         ("正确率", f"{summary['accuracy']:.2f}%"),
         ("连击", f"{summary['max_combo']}"),
         ("字数", f"{summary['length']}"),
@@ -544,61 +584,87 @@ def _result_panel(state: AppState, body_height: int = 30) -> Panel:
         ("回改", f"{summary['huigai']}"),
         ("退格", f"{summary['backspaces']}"),
         ("错字", f"{summary['wrong']}"),
-        ("打词", f"{summary['daci']} ({summary['daci_rate']:.1f}%)"),
+        ("打词", "—（需码表模式）" if text_only else f"{summary['daci']} ({summary['daci_rate']:.1f}%)"),
     ]
     for k, v in rows:
         left.add_row(k, v)
-    right = Table.grid(padding=(0, 1))
-    right.add_column(width=12, style="label")
-    right.add_column(justify="right", style="value")
-    rows2 = [
-        ("并击数", f"{st.chords}"),
-        ("并击率", f"{st.chord_rate:.1f}%"),
-        ("均击", f"{st.avg_keys_per_stroke:.2f}"),
-        ("最大并击", f"{st.max_chord_keys} 键 {st.max_chord}"),
-        ("双手并击", f"{st.both_hands_rate:.1f}%"),
-        ("跨度中位", fmt_ms(st.span_p50_ms)),
-        ("跨度 P90", fmt_ms(st.span_p90_ms)),
-        ("峰击", f"{st.peak_kps:.1f} 键/秒"),
-        ("节奏 CV", f"{st.rhythm_cv:.3f}"),
-        ("当量击键", f"{st.equiv_jijian:.2f}"),
-        ("当量码长", f"{st.equiv_machang:.2f}"),
-        ("键法", summarize_hands(st)),
-    ]
-    for k, v in rows2:
-        right.add_row(k, v)
+    if text_only:
+        right = Text(
+            "本次使用外部输入法文本输入\n"
+            "没有捕获到物理按键\n\n"
+            "并击 / 键位 / 码长 / 打词\n"
+            "均不可用\n\n"
+            "要记录这些数据：\n"
+            "退出速录宝，用「心流跟打器 - 空明码」\n"
+            "在码表模式下用物理键输入",
+            style="warning",
+        )
+    else:
+        right = Table.grid(padding=(0, 1))
+        right.add_column(width=12, style="label")
+        right.add_column(justify="right", style="value")
+        rows2 = [
+            ("并击数", f"{st.chords}"),
+            ("并击率", f"{st.chord_rate:.1f}%"),
+            ("均击", f"{st.avg_keys_per_stroke:.2f}"),
+            ("最大并击", f"{st.max_chord_keys} 键 {st.max_chord}"),
+            ("双手并击", f"{st.both_hands_rate:.1f}%"),
+            ("跨度中位", fmt_ms(st.span_p50_ms)),
+            ("跨度 P90", fmt_ms(st.span_p90_ms)),
+            ("峰击", f"{st.peak_kps:.1f} 键/秒"),
+            ("节奏 CV", f"{st.rhythm_cv:.3f}"),
+            ("当量击键", f"{st.equiv_jijian:.2f}"),
+            ("当量码长", f"{st.equiv_machang:.2f}"),
+            ("键法", summarize_hands(st)),
+        ]
+        for k, v in rows2:
+            right.add_row(k, v)
     top = Table.grid(expand=True, padding=(0, 2))
     top.add_column(ratio=1)
     top.add_column(ratio=1)
     top.add_row(
         Panel(left, title=Text("成绩", style="title"), border_style="accent", box=box.ROUNDED),
-        Panel(right, title=Text("并击数据", style="title"), border_style="chord", box=box.ROUNDED),
+        Panel(
+            right,
+            title=Text("并击数据（不可用）" if text_only else "并击数据", style="title"),
+            border_style="warning" if text_only else "chord",
+            box=box.ROUNDED,
+        ),
     )
-    hist = Table.grid(expand=True, padding=(0, 1))
-    for _ in range(6):
-        hist.add_column(ratio=1)
-    maxv = max(st.histogram.values()) if st.histogram else 0
-    cells: list[Text] = []
-    for label, value in st.histogram.items():
-        cell = Text()
-        cell.append(f"{label}键 ", style="label")
-        cell.append(str(value), style="value")
-        cell.append("\n")
-        cell.append(bar(value, maxv, 10, "▇", "·"), style="accent2")
-        cells.append(cell)
-    while len(cells) < 6:
-        cells.append(Text(""))
-    hist.add_row(*cells[:6])
-    bottom = Panel(
-        hist,
-        title=Text("一击 / 二击 / 多击分布", style="title"),
-        border_style="border",
-        box=box.ROUNDED,
-    )
-    grade = Text(
-        grade_line(summary, st, segment=state.segment_index + 1, target_speed=state.config.target_speed or None),
-        style="dim",
-    )
+    if text_only:
+        bottom = Panel(
+            Text("无键位数据（外部输入法文本模式）", style="dim"),
+            title=Text("一击 / 二击 / 多击分布", style="title"),
+            border_style="border",
+            box=box.ROUNDED,
+        )
+        grade = Text(_text_only_grade(state, summary), style="warning")
+    else:
+        hist = Table.grid(expand=True, padding=(0, 1))
+        for _ in range(6):
+            hist.add_column(ratio=1)
+        maxv = max(st.histogram.values()) if st.histogram else 0
+        cells: list[Text] = []
+        for label, value in st.histogram.items():
+            cell = Text()
+            cell.append(f"{label}键 ", style="label")
+            cell.append(str(value), style="value")
+            cell.append("\n")
+            cell.append(bar(value, maxv, 10, "▇", "·"), style="accent2")
+            cells.append(cell)
+        while len(cells) < 6:
+            cells.append(Text(""))
+        hist.add_row(*cells[:6])
+        bottom = Panel(
+            hist,
+            title=Text("一击 / 二击 / 多击分布", style="title"),
+            border_style="border",
+            box=box.ROUNDED,
+        )
+        grade = Text(
+            grade_line(summary, st, segment=state.segment_index + 1, target_speed=state.config.target_speed or None),
+            style="dim",
+        )
     extras: list[RenderableType] = [top, bottom, grade]
     wrong = s.wrong_chars(8)
     if wrong:
