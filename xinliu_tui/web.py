@@ -52,12 +52,45 @@ _BLOCK_TAGS = {
 }
 _SKIP_TAGS = {"script", "style", "noscript", "svg", "nav", "footer", "form"}
 _MIDDLE_DOTS = "·•・‧∙⋅"
+_BOILERPLATE_MARKERS = (
+    "分享让更多人看到",
+    "人民日报社概况",
+    "责任编辑：",
+    "原标题：",
+    "扫一扫",
+)
+_LITERARY_LABELS = (
+    "抒情散文",
+    "情感文章",
+    "爱情散文",
+    "心情故事",
+    "爱情故事",
+    "人生感悟",
+    "情感故事",
+    "经典散文",
+    "散文诗",
+    "哲理文章",
+    "励志文章",
+    "校园文章",
+    "亲情文章",
+    "友情文章",
+)
 
 
 def clean_web_text(text: str) -> str:
-    """Drop separator dots that are awkward to type, keeping word breaks."""
+    """Drop separator dots and common page boilerplate from fetched text."""
     for char in _MIDDLE_DOTS:
         text = text.replace(char, " ")
+    for marker in _BOILERPLATE_MARKERS:
+        index = text.find(marker)
+        if index > 60:
+            text = text[:index]
+            break
+    stripped = text.lstrip()
+    for label in _LITERARY_LABELS:
+        if stripped.startswith(label):
+            text = stripped[len(label) :].lstrip(" ：:·-")
+            break
     return normalize_text(text)
 
 
@@ -193,8 +226,17 @@ PRESET_FEEDS: tuple[str, ...] = (
     "https://www.chinanews.com.cn/rss/china.xml",
     "https://www.chinanews.com.cn/rss/world.xml",
     "https://www.chinanews.com.cn/rss/society.xml",
+    "https://www.chinanews.com.cn/rss/culture.xml",
     "https://www.chinanews.com.cn/rss/finance.xml",
+    "https://www.people.com.cn/rss/culture.xml",
     "https://www.people.com.cn/rss/politics.xml",
+)
+
+# Essay / short-story listings (读文斋).  Their article links are /wenwz/<id>.html.
+LITERARY_LISTINGS: tuple[str, ...] = (
+    "https://www.duwenz.com/sanwen/",   # 散文
+    "https://www.duwenz.com/gushi/",    # 故事 / 短篇小说
+    "https://www.duwenz.com/wenzhang/", # 文章
 )
 
 _SOURCES_FILE = (
@@ -228,7 +270,8 @@ def _get_text(url: str, timeout: float) -> str:
 
 
 def preset_sources() -> list[str]:
-    sources = list(PRESET_FEEDS)
+    # Weight literary listings higher so random draws are not all news.
+    sources = list(PRESET_FEEDS) + list(LITERARY_LISTINGS) * 5
     try:
         if _SOURCES_FILE.is_file():
             for line in _SOURCES_FILE.read_text(
@@ -240,6 +283,45 @@ def preset_sources() -> list[str]:
     except OSError:
         pass
     return sources
+
+
+def _fetch_from_listing(
+    url: str, timeout: float, rng: random.Random
+) -> Article | None:
+    """Pick a random /wenwz/<id>.html article from a 读文斋 listing page."""
+    try:
+        text = _get_text(url, timeout)
+    except Exception:
+        return None
+    links = re.findall(
+        r'href=["\']?(/wenwz/\d+\.html)["\']?[^>]*>(.*?)</a>',
+        text,
+        re.S | re.I,
+    )
+    items: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for href, raw_title in links:
+        full = urllib.parse.urljoin(url, href)
+        if full in seen:
+            continue
+        seen.add(full)
+        items.append((_strip_html(raw_title), full))
+    if not items:
+        return None
+    rng.shuffle(items)
+    best: Article | None = None
+    for title, link in items[:2]:
+        try:
+            article = fetch_article(link, timeout)
+        except Exception:
+            continue
+        if title:
+            article.title = title
+        if best is None or len(article.text) > len(best.text):
+            best = article
+        if best is not None and len(best.text) >= 200:
+            break
+    return best
 
 
 def _parse_feed(text: str) -> list[tuple[str, str, str]]:
@@ -309,6 +391,11 @@ def fetch_random_web_article(
     for source in sources[:3]:
         if time.monotonic() > deadline:
             break
+        if source in LITERARY_LISTINGS:
+            article = _fetch_from_listing(source, timeout, rng)
+            if article is not None and consider(article, article_accept):
+                return article
+            continue
         try:
             text = _get_text(source, timeout)
         except Exception as exc:
