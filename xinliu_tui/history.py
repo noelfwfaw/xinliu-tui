@@ -160,7 +160,7 @@ def build_record(
             "available": not text_only,
             "reason": "external_ime_text" if text_only else "",
         },
-        "daci_available": not text_only,
+        "daci_available": bool(summary.get("daci_available")),
         "chord_gap_ms": cfg.chord_gap_ms,
         "chord_max_span_ms": cfg.chord_max_span_ms,
         # context

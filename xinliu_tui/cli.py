@@ -21,7 +21,8 @@ from .history import load_index
 from .input import open_input
 from .input.base import FakeInput, InputUnavailable
 from .render import build_layout
-from .schemes import find_sulubao_scheme, load_engine
+from .schemes import ChordMap, CodeTable, find_sulubao_scheme, load_engine
+from .words import WordSegmenter
 from .state import AppState
 from .themes import PALETTES, get_palette, rich_theme
 from .typing import TypingSession
@@ -61,9 +62,11 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--random", action="store_true", help="随机选择内置文章")
     p.add_argument("--mode", choices=["direct", "demo", "chord"], default=None, help="输入模式")
     p.add_argument("--demo", action="store_true", help="等价于 --mode demo --article 并击演示")
-    p.add_argument("--sulubao", metavar="ROOT", help="读取本机速录宝目录中的词库和键位（不复制文件）")
-    p.add_argument("--dict", dest="dict_path", metavar="PATH", help="码表文件（code word...）")
-    p.add_argument("--map", dest="map_path", metavar="PATH", help="并击键位文件（chord=code）")
+    p.add_argument("--sulubao", metavar="ROOT", help="读取本机速录宝词库/键位，用于外接输入法统计（不改成内置输入）")
+    p.add_argument("--dict", dest="dict_path", metavar="PATH", help="词库/码表文件（code word...）")
+    p.add_argument("--map", dest="map_path", metavar="PATH", help="并击键位文件（chord=code），仅用于标注")
+    p.add_argument("--no-hook", action="store_true", help="禁用底层键盘 hook（只保留文本模式）")
+    p.add_argument("--hook-all", action="store_true", help="不检查前台窗口标题，记录所有物理按键（排障用）")
     p.add_argument("--auto-commit", metavar="LIST", help="前缀短码延迟上屏的码长，例如 1,3,4")
     p.add_argument("--auto-delay", type=int, metavar="MS", help="前缀短码等待下一击的毫秒数（默认 500）")
     p.add_argument("--max-candidates", type=int, help="候选显示数量")
@@ -143,49 +146,82 @@ def _load_article(args: argparse.Namespace, cfg: Config, console: Console):
     return library, article
 
 
-def _load_engine(args: argparse.Namespace, cfg: Config, console: Console):
-    mode = args.mode or cfg.scheme or "direct"
-    if not args.mode and (args.sulubao or args.dict_path or args.map_path) and mode == "direct":
-        mode = "chord"
-    if mode == "direct":
-        return None, "direct", "direct"
+def _load_scheme(
+    args: argparse.Namespace, cfg: Config, console: Console, target_text: str = ""
+):
+    """Load either external-IME reference data or the optional built-in engine.
+
+    Returns (engine, mode, scheme_name, word_segmenter, chord_map).
+    ``--sulubao`` without ``--mode chord`` is the normal path for using 速录宝
+    as the input method: it only loads words/key maps for statistics.
+    """
+    explicit = args.mode
+    requested = explicit or ("direct" if args.sulubao else (cfg.scheme or "direct"))
     dict_path, map_path = cfg.dict_path, cfg.map_path
     if args.sulubao:
         found = find_sulubao_scheme(args.sulubao)
         if not found:
             console.print("[red]没有在该目录找到 MasterDit.shp / 键位文件[/red]")
-            return None, mode, mode
+            return None, "direct", "direct", None, None
         dict_path, map_path = found
-    if not dict_path or not map_path:
-        if mode != "demo":
-            console.print("[red]码表模式需要 --dict 和 --map（或 --sulubao）[/red]")
-            return None, mode, mode
-    if mode == "demo":
+    if args.dict_path:
+        dict_path = args.dict_path
+    if args.map_path:
+        map_path = args.map_path
+
+    if requested == "demo":
         from .schemes import demo_paths
 
         d = demo_paths()
         dict_path, map_path = d.dict_path, d.map_path
         cfg.auto_commit_lengths = [1]
-        scheme_name = "demo"
-    else:
-        scheme_name = Path(dict_path).parent.name or "chord"
-    console.print(f"[dim]加载码表 {dict_path} …[/dim]")
-    try:
         engine = load_engine(
-            dict_path,
-            map_path,
-            cfg.auto_commit_lengths,
-            cfg.max_candidates,
+            dict_path, map_path, cfg.auto_commit_lengths, cfg.max_candidates,
             cfg.auto_commit_delay_ms,
         )
-    except Exception as exc:  # noqa: BLE001 - show a usable message
-        console.print(f"[red]加载码表失败：{exc}[/red]")
-        return None, mode, scheme_name
-    console.print(
-        f"[dim]码表 {len(engine.table)} 条，键位 {len(engine.chord_map)} 条"
-        f"（编码 {dict_path}）[/dim]"
-    )
-    return engine, "chord", scheme_name
+        return engine, "chord", "demo", None, engine.chord_map
+
+    if requested == "chord":
+        if not dict_path or not map_path:
+            console.print("[red]内置码表模式需要 --dict 和 --map（或 --sulubao）[/red]")
+            return None, "chord", "chord", None, None
+        scheme_name = Path(dict_path).parent.name or "chord"
+        console.print(f"[dim]加载码表 {dict_path} …[/dim]")
+        try:
+            engine = load_engine(
+                dict_path, map_path, cfg.auto_commit_lengths,
+                cfg.max_candidates, cfg.auto_commit_delay_ms,
+            )
+        except Exception as exc:  # noqa: BLE001
+            console.print(f"[red]加载码表失败：{exc}[/red]")
+            return None, "chord", scheme_name, None, None
+        console.print(
+            f"[dim]码表 {len(engine.table)} 条，键位 {len(engine.chord_map)} 条[/dim]"
+        )
+        return engine, "chord", scheme_name, None, engine.chord_map
+
+    # External IME mode: words for 打词 and key map for chord annotation only.
+    word_segmenter = None
+    chord_map = None
+    scheme_name = "direct"
+    if dict_path:
+        console.print(f"[dim]加载词库用于打词统计 {dict_path} …[/dim]")
+        try:
+            table = CodeTable.load(dict_path)
+            word_segmenter = WordSegmenter.from_code_table(table, target_text)
+            console.print(
+                f"[dim]词库 {len(table)} 条，本文词表 {len(word_segmenter.words)} 个[/dim]"
+            )
+        except Exception as exc:  # noqa: BLE001
+            console.print(f"[yellow]词库加载失败，打词将显示为 —：{exc}[/yellow]")
+        scheme_name = Path(dict_path).parent.name or "external"
+    if map_path:
+        try:
+            chord_map = ChordMap.load(map_path)
+            console.print(f"[dim]键位映射 {len(chord_map)} 条（仅用于并击标注）[/dim]")
+        except Exception as exc:  # noqa: BLE001
+            console.print(f"[yellow]键位加载失败，并击码将为空：{exc}[/yellow]")
+    return None, "direct", scheme_name, word_segmenter, chord_map
 
 
 def _print_articles(library: ArticleLibrary, console: Console) -> None:
@@ -507,7 +543,11 @@ def main(argv: list[str] | None = None) -> int:
         _print_history(cfg, console)
         return 0
 
-    engine, mode, scheme_name = _load_engine(args, cfg, console)
+    segs = article.segments(cfg.segment_chars)
+    segment = segs[0] if segs else ""
+    engine, mode, scheme_name, word_segmenter, chord_map = _load_scheme(
+        args, cfg, console, segment
+    )
     if mode != "direct" and engine is None:
         return 2
 
@@ -533,8 +573,14 @@ def main(argv: list[str] | None = None) -> int:
         console.print(f"[red]无法打开交互输入：{exc}[/red]")
         console.print("[dim]请在 Windows Terminal / 控制台中运行，或使用 --simulate 生成快照。[/dim]")
         return 2
-    segs = article.segments(cfg.segment_chars)
-    segment = segs[0] if segs else ""
+    hook = None
+    if engine is None and sys.platform == "win32" and not args.no_hook:
+        try:
+            from .input.hook import KeyboardHook
+
+            hook = KeyboardHook(focus_only=not args.hook_all)
+        except Exception as exc:  # noqa: BLE001
+            console.print(f"[yellow]键盘 hook 不可用：{exc}[/yellow]")
     app = App(
         console,
         cfg,
@@ -547,6 +593,9 @@ def main(argv: list[str] | None = None) -> int:
         scheme_name=scheme_name,
         backend=backend,
         library=library,
+        hook=hook,
+        word_segmenter=word_segmenter,
+        chord_map=chord_map,
     )
     app.state.now = time.perf_counter()
     app.state.started_perf = app.state.now

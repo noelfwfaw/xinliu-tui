@@ -127,6 +127,8 @@ _k32.ReadConsoleInputW.argtypes = [
 _k32.ReadConsoleInputW.restype = wintypes.BOOL
 _k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
 _k32.WaitForSingleObject.restype = wintypes.DWORD
+_k32.SetConsoleTitleW.argtypes = [wintypes.LPCWSTR]
+_k32.SetConsoleTitleW.restype = wintypes.BOOL
 
 
 def enable_vt_output() -> bool:
@@ -219,6 +221,7 @@ class WindowsConsoleInput(InputBackend):
         new_out = out_mode.value
         new_out |= ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING
         new_out |= ENABLE_WRAP_AT_EOL_OUTPUT
+        _k32.SetConsoleTitleW("XinLiu TUI")
         if not _k32.SetConsoleMode(self._h_in, new_in):
             raise InputUnavailable("cannot enable raw console input")
         _k32.SetConsoleMode(self._h_out, new_out)

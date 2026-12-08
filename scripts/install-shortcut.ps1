@@ -4,6 +4,9 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\install-shortcut.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts\install-shortcut.ps1 -SulubaoRoot "D:\path\to\速录宝平台..."
 #
+# -SulubaoRoot creates an external-IME shortcut (速录宝 does the typing; the
+# TUI reads its dictionary for 打词 and uses a keyboard hook for 并击 data).
+#
 # The shortcut runs xinliu.cmd in this repository, so the project does not
 # need to be globally installed. If .venv\Scripts\python.exe exists, the
 # launcher uses it automatically. With -SulubaoRoot, a second shortcut opens
@@ -72,9 +75,9 @@ if ($SulubaoRoot) {
     if (-not (Test-Path -LiteralPath $SulubaoRoot)) {
         throw "Sulubao root not found: $SulubaoRoot"
     }
-    # "空明码" = U+7A7A U+660E U+7801
-    $kmName = -join ([char[]](0x7A7A, 0x660E, 0x7801))
-    $chordLinkName = "$appName - $kmName.lnk"
+    # "速录宝" = U+901F U+5F55 U+5B9D
+    $suluName = -join ([char[]](0x901F, 0x5F55, 0x5B9D))
+    $chordLinkName = "$appName - $suluName.lnk"
 
     function New-XinLiuChordShortcut {
         param(
@@ -85,12 +88,12 @@ if ($SulubaoRoot) {
         $shortcut = $shell.CreateShortcut($path)
         # Target the batch launcher directly; Windows passes the quoted args.
         $shortcut.TargetPath = $launcher
-        # Keep debug logging on for this diagnostic shortcut; the log path is
-        # %USERPROFILE%\.xinliu-tui\debug.log.
-        $shortcut.Arguments = "--debug --mode chord --sulubao `"$SulubaoRoot`""
+        # External IME mode: 速录宝 owns the text input, the TUI records
+        # physical keys through the low-level hook and words through its dict.
+        $shortcut.Arguments = "--debug --sulubao `"$SulubaoRoot`""
         $shortcut.WorkingDirectory = $root
         $shortcut.WindowStyle = 1
-        $shortcut.Description = "XinLiu TUI - KongMing chord mode"
+        $shortcut.Description = "XinLiu TUI - external Sulubao input"
         $shortcut.IconLocation = $icon
         $shortcut.Save()
         Write-Host "Created: $path"

@@ -157,7 +157,12 @@ def _header(state: AppState, width: int) -> RenderableType:
     left.append("  ")
     left.append(state.article.title, style="accent2")
     left.append(f"  第{state.segment_index + 1}/{state.segment_total}段", style="dim")
-    mode = "直打" if state.mode == "direct" else f"码表·{state.scheme_name}"
+    if state.mode == "direct":
+        mode = "直打"
+        if state.hook_active:
+            mode = "直打·外接"
+    else:
+        mode = f"码表·{state.scheme_name}"
     left.append(f"  [{mode}]", style="warning")
     if state.engine is not None and state.engine.buffer:
         left.append(f"  {state.engine.pending_text()}", style="chord")
@@ -446,9 +451,15 @@ def _footer(state: AppState, width: int, height: int) -> RenderableType:
             "⚠ 输入法正在注入字符：请退出速录宝/切英文，内置码表需要物理键",
             style="warning",
         )
-    elif state.text_only:
+    elif state.hook_warning:
         line1.append(
-            "文本输入模式：未捕获物理键，并击/键位/码长/打词不可用",
+            "⚠ 键位 hook 未捕获物理键：速录宝可能拦截了底层键盘，并击数据不可用",
+            style="warning",
+        )
+    elif state.text_only:
+        tail = "并击/键位/码长" + ("" if state.words_available else "/打词")
+        line1.append(
+            f"文本输入模式：未捕获物理键，{tail}不可用",
             style="warning",
         )
     elif eng is not None and eng.candidates:
@@ -499,11 +510,14 @@ def _footer(state: AppState, width: int, height: int) -> RenderableType:
 
 def _text_only_grade(state: AppState, summary: dict) -> str:
     target = f"/{state.config.target_speed:.2f}" if state.config.target_speed else ""
+    unavailable = "并击/键位/码长"
+    if not state.words_available:
+        unavailable += "/打词"
     return (
         f"第{state.segment_index + 1}段 速度{summary['speed']:.2f}{target} "
         f"字数{summary['length']} 用时{fmt_time(summary['time'])} "
         f"正确率{summary['accuracy']:.1f}% "
-        f"[文本模式：未捕获物理键，并击/键位/码长/打词不可用]"
+        f"[文本模式：未捕获物理键，{unavailable}不可用]"
     )
 
 
@@ -524,7 +538,12 @@ def _result_panel(state: AppState, body_height: int = 30) -> Panel:
                 ("速度", f"{summary['speed']:.1f} 字/分", "字数", f"{summary['length']}"),
                 ("字准", f"{summary['key_accuracy']:.1f}%", "用时", fmt_time(summary["time"])),
                 ("连击", f"{summary['max_combo']}", "回改", f"{summary['huigai']}"),
-                ("打词", "—需码表模式", "退格", f"{summary['backspaces']}"),
+                (
+                    "打词",
+                    f"{summary['daci']} 词" if state.words_available else "—未加载词库",
+                    "退格",
+                    f"{summary['backspaces']}",
+                ),
             ]
             for a, b, c, d in pairs:
                 t.add_row(a, b, c, d)
@@ -584,19 +603,34 @@ def _result_panel(state: AppState, body_height: int = 30) -> Panel:
         ("回改", f"{summary['huigai']}"),
         ("退格", f"{summary['backspaces']}"),
         ("错字", f"{summary['wrong']}"),
-        ("打词", "—（需码表模式）" if text_only else f"{summary['daci']} ({summary['daci_rate']:.1f}%)"),
+        (
+            "打词",
+            (
+                f"{summary['daci']} ({summary['daci_rate']:.1f}%)"
+                if state.words_available or state.engine is not None
+                else "—（未加载词库）"
+            ),
+        ),
     ]
     for k, v in rows:
         left.add_row(k, v)
     if text_only:
+        unavailable = "并击 / 键位 / 码长"
+        if not state.words_available:
+            unavailable += " / 打词"
         right = Text(
             "本次使用外部输入法文本输入\n"
             "没有捕获到物理按键\n\n"
-            "并击 / 键位 / 码长 / 打词\n"
-            "均不可用\n\n"
-            "要记录这些数据：\n"
-            "退出速录宝，用「心流跟打器 - 空明码」\n"
-            "在码表模式下用物理键输入",
+            f"{unavailable}\n"
+            "不可用\n\n"
+            + (
+                "打词已按词库对目标文本分词统计\n\n"
+                if state.words_available
+                else ""
+            )
+            + "要记录物理键数据：\n"
+            "检查「心流跟打器 - 速录宝」快捷方式\n"
+            "和 --debug 日志；必要时用 --hook-all",
             style="warning",
         )
     else:

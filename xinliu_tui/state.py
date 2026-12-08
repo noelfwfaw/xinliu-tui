@@ -52,6 +52,9 @@ class AppState:
     message_until: float = 0.0
     ime_warning: bool = False
     text_only: bool = False
+    hook_warning: bool = False
+    words_available: bool = False
+    hook_active: bool = False
     last_engine: EngineResult | None = None
     last_stroke: Stroke | None = None
     stats: ChordStats = field(default_factory=ChordStats)
@@ -75,7 +78,7 @@ class AppState:
 
     @property
     def chord_capture(self) -> bool:
-        return self.input_name in ("windows", "simulated")
+        return self.input_name in ("windows", "windows+hook", "simulated")
 
     def elapsed(self) -> float:
         if self.session.first_key_t is not None:
@@ -166,6 +169,9 @@ class AppState:
         self.chord_offset = 0
         self.ime_warning = False
         self.text_only = False
+        self.hook_warning = False
+        self.words_available = False
+        self.hook_active = False
         self._sample_index = 0
         self._dirty = True
         if self.engine:

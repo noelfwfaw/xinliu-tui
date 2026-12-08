@@ -252,6 +252,7 @@ class KeyEvent:
     alt: bool = False
     injected: bool = False
     stroke_id: int | None = None
+    source: str = "console"
 
     @property
     def is_modifier(self) -> bool:
@@ -276,6 +277,7 @@ class KeyEvent:
             "alt": self.alt,
             "injected": self.injected,
             "stroke_id": self.stroke_id,
+            "source": self.source,
         }
 
 

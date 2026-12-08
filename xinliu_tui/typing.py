@@ -37,6 +37,8 @@ class TypingSession:
     daci_chars: int = 0
     char_intervals: list[tuple[str, float]] = field(default_factory=list)
     text_only: bool = False
+    daci_override: int | None = None
+    daci_chars_override: int = 0
 
     # -- basics --------------------------------------------------------
     @property
@@ -205,6 +207,8 @@ class TypingSession:
         self.daci_chars = 0
         self.char_intervals.clear()
         self.text_only = False
+        self.daci_override = None
+        self.daci_chars_override = 0
 
     # -- derived -------------------------------------------------------
     def slow_chars(self, limit: int = 5, threshold: float = 0.8) -> list[tuple[str, float]]:
@@ -263,12 +267,29 @@ class TypingSession:
             "huiche": self.huiche,
             "key_presses": self.key_presses,
             "max_combo": self.max_combo,
-            "daci": sum(1 for w in self.word_commits if w.get("len", 0) >= 2),
-            "daci_chars": self.daci_chars,
+            "daci": (
+                self.daci_override
+                if self.daci_override is not None
+                else sum(1 for w in self.word_commits if w.get("len", 0) >= 2)
+            ),
+            "daci_chars": (
+                self.daci_chars_override
+                if self.daci_override is not None
+                else self.daci_chars
+            ),
             "daci_rate": round(
-                100.0 * self.daci_chars / self.target_len if self.target_len else 0.0,
+                100.0
+                * (
+                    self.daci_chars_override
+                    if self.daci_override is not None
+                    else self.daci_chars
+                )
+                / self.target_len
+                if self.target_len
+                else 0.0,
                 2,
             ),
+            "daci_available": self.daci_override is not None or bool(self.word_commits),
             "time": round(self.elapsed(now), 3),
             "finished": self.finished,
             "rhythm_cv": round(self.stability(), 4),

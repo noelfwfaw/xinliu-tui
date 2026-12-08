@@ -6,7 +6,7 @@ import unittest
 from rich.console import Console
 
 from xinliu_tui.app import App, make_demo_chord_events
-from xinliu_tui.articles import ArticleLibrary
+from xinliu_tui.articles import Article, ArticleLibrary
 from xinliu_tui.config import Config
 from xinliu_tui.events import KeyEvent, MouseEvent
 from xinliu_tui.input.base import FakeInput
@@ -75,6 +75,41 @@ class AppFlowTests(unittest.TestCase):
         self.assertTrue(app.state.session.text_only)
         self.assertEqual(app.state.session.pos, 1)
         self.assertFalse(app.state.tracker.busy)
+
+    def test_external_ime_hook_records_chords_and_words(self):
+        from xinliu_tui.schemes.chordmap import CodeTable
+        from xinliu_tui.words import WordSegmenter
+
+        cfg = Config(save_history=False).normalized()
+        lib = ArticleLibrary([])
+        art = Article("我们", "我们")
+        console = Console(theme=rich_theme(get_palette(cfg.theme)))
+        seg = WordSegmenter.from_code_table(CodeTable({"a": ["我们"]}))
+        app = App(console, cfg, art, art.text, 0, 1, backend=FakeInput(),
+                  library=lib, word_segmenter=seg)
+        app.hook_active = True
+        app.state.hook_active = True
+        app.state.input_name = "windows+hook"
+
+        # physical chord from the hook thread
+        t = 1.0
+        for key in ("a", "s"):
+            app.handle(KeyEvent(1, t, True, 0, 0, "", key, source="hook"), t)
+            t += 0.005
+        for key in ("a", "s"):
+            app.handle(KeyEvent(1, t, False, 0, 0, "", key, source="hook"), t)
+            t += 0.005
+        self.assertEqual(app.state.stats.chords, 1)
+        self.assertEqual(app.state.session.key_presses, 2)
+
+        # committed text from the external IME console side
+        for ch in "我们":
+            app.handle(KeyEvent(1, t, True, 0xE7, 0, ch, ch, injected=True), t)
+            t += 0.1
+        self.assertTrue(app.state.session.finished)
+        self.assertFalse(app.state.text_only)
+        self.assertEqual(app.state.session.daci_override, 1)
+        self.assertEqual(app.state.session.daci_chars_override, 2)
 
     def test_wide_char_without_injected_flag_is_still_text(self):
         cfg = Config(save_history=False).normalized()

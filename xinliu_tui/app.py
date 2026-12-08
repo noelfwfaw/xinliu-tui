@@ -39,6 +39,9 @@ class App:
         scheme_name: str = "direct",
         backend: InputBackend | None = None,
         library: ArticleLibrary | None = None,
+        hook=None,
+        word_segmenter=None,
+        chord_map=None,
     ):
         self.console = console
         self.cfg = cfg
@@ -46,8 +49,14 @@ class App:
         self.log = logging.getLogger("xinliu")
         self.palette = get_palette(cfg.theme)
         self.backend = backend
+        self.hook = hook
+        self.word_segmenter = word_segmenter
+        self.chord_map = chord_map
+        self.hook_active = False
         input_name = "simulated" if isinstance(backend, FakeInput) else (
-            "fallback" if getattr(backend, "synthetic", False) else "windows"
+            "fallback" if getattr(backend, "synthetic", False) else (
+                "windows+hook" if hook is not None else "windows"
+            )
         )
         self.state = AppState(
             article=article,
@@ -62,6 +71,7 @@ class App:
             scheme_name=scheme_name,
             engine=engine,
             input_name=input_name,
+            words_available=word_segmenter is not None or engine is not None,
         )
         self._quit = False
         self._saved = False
@@ -77,6 +87,18 @@ class App:
             raise InputUnavailable("no input backend")
         if hasattr(self.backend, "start"):
             self.backend.start()
+        if self.hook is not None:
+            self.hook_active = self.hook.start()
+            self.state.hook_active = self.hook_active
+            if self.hook_active:
+                self.state.input_name = "windows+hook"
+                self.log.info("low-level keyboard hook active")
+            else:
+                self.state.input_name = "windows"
+                self.state.set_message(
+                    "键位 hook 启动失败，将退化为文本模式（无并击数据）", 8.0
+                )
+                self.log.warning("keyboard hook failed: %s", self.hook.error)
         width, height = self.backend.size()
         self._pending_width, self._pending_height = width, height
         self.log.info(
@@ -97,6 +119,8 @@ class App:
             while not self._quit:
                 events = self.backend.poll(timeout=0.02)
                 now = time.perf_counter()
+                if self.hook_active and self.hook is not None:
+                    events = self.hook.poll() + events
                 self.state.tick(now)
                 expired = self.state.tracker.expire(now, self.cfg.stroke_timeout_ms)
                 if expired is not None:
@@ -152,9 +176,13 @@ class App:
                     screen.update(layout, self._pending_width, self._pending_height)
         finally:
             try:
-                self.backend.close()
+                if self.hook is not None:
+                    self.hook.stop()
             finally:
-                screen.stop()
+                try:
+                    self.backend.close()
+                finally:
+                    screen.stop()
         self._print_exit()
 
     def close(self) -> None:
@@ -169,6 +197,14 @@ class App:
             return
         if isinstance(ev, MouseEvent):
             self._mouse(ev, now)
+            return
+        if ev.source == "hook":
+            if (
+                self.state.overlay is None
+                and not self.state.paused
+                and not self.state.finished
+            ):
+                self._handle_hook_key(ev, now)
             return
         self.log.debug(
             "key %s key=%s char=%r repeat=%s ctrl=%s alt=%s injected=%s",
@@ -214,6 +250,11 @@ class App:
             return
         if ev.key in ("shift", "ctrl", "alt", "win", "capslock", "numlock", "menu"):
             return
+        if self.hook_active:
+            # Physical keys come from the hook thread; the console only
+            # supplies text edits and committed characters here.
+            self._console_text_key(ev, now)
+            return
 
         # Count every typing key exactly once, before any mode-specific logic.
         if ev.down and not ev.repeat and not ev.ctrl and not ev.alt:
@@ -230,19 +271,60 @@ class App:
         if ev.down and not ev.repeat and not ev.ctrl and not ev.alt:
             self._typing_key(ev, now)
 
+    def _handle_hook_key(self, ev: KeyEvent, now: float) -> None:
+        if ev.injected or ev.is_modifier or ev.repeat:
+            return
+        if ev.down:
+            if self.state.hook_warning:
+                self.state.hook_warning = False
+                self.state.text_only = False
+                self.state.session.text_only = False
+            self.state.session.note_key(ev.key, ev.t)
+        stroke = self.state.tracker.feed(ev)
+        if stroke is not None:
+            self._on_stroke(stroke, now)
+
+    def _console_text_key(self, ev: KeyEvent, now: float) -> None:
+        if not ev.down or ev.repeat or ev.ctrl or ev.alt:
+            return
+        if self.state.engine is not None:
+            # Built-in code mode is not the external-IME path; hook strokes
+            # produce text there.
+            return
+        if ev.key == "backspace":
+            self.state.session.backspace(ev.t)
+            self.state._dirty = True
+            return
+        if ev.key == "enter":
+            self.state.session.enter(ev.t)
+            self._after_char()
+            return
+        if ev.char and is_printable_char(ev.char):
+            self.state.session.type_char(ev.char, ev.t, via="console")
+            self._after_char()
+
     def _handle_ime_text(self, ev: KeyEvent, now: float) -> None:
         if not ev.down or not ev.char or not is_printable_char(ev.char):
             return
-        self.state.text_only = True
-        self.state.session.text_only = True
-        if self.state.engine is not None:
-            self.state.ime_warning = True
-            self.state.set_message(
-                "输入法正在注入字符：请退出速录宝/切英文，内置码表需要物理键",
-                8.0,
-            )
-        # Do not count injected text as a physical key: otherwise
-        # keys/strokes/均击/码长 become mathematically inconsistent.
+        if not self.hook_active:
+            self.state.text_only = True
+            self.state.session.text_only = True
+            if self.state.engine is not None:
+                self.state.ime_warning = True
+                self.state.set_message(
+                    "输入法正在注入字符：请退出速录宝/切英文，内置码表需要物理键",
+                    8.0,
+                )
+        else:
+            # If text keeps arriving while the hook has seen no physical key,
+            # the IME is probably blocking the low-level hook.  Be honest
+            # instead of showing fabricated chord statistics.
+            if self.state.session.key_presses == 0:
+                self.state.hook_warning = True
+                self.state.text_only = True
+                self.state.session.text_only = True
+        # With the hook active, physical keys already supply the chord data;
+        # the injected character is just the committed text.
         self.state.session.type_text(ev.char, ev.t, via="ime")
         self._after_char()
 
@@ -550,6 +632,10 @@ class App:
         )
         eng = self.state.engine
         if eng is None:
+            if self.chord_map is not None:
+                decoded = self.chord_map.decode([k.key for k in stroke.keys])
+                stroke.codes = list(decoded.codes)
+            self.state._dirty = True
             return
         if len(stroke.keys) == 1 and stroke.keys[0].key in (
             "space",
@@ -645,6 +731,19 @@ class App:
     def _after_char(self) -> None:
         self.state.prompt_scroll = 0
         self.state.refresh_stats()
+        if (
+            self.state.session.finished
+            and self.state.engine is None
+            and self.word_segmenter is not None
+            and self.state.session.daci_override is None
+        ):
+            words, chars = self.word_segmenter.typed_word_stats(
+                self.state.segment, "".join(self.state.session.typed)
+            )
+            self.state.session.daci_override = words
+            self.state.session.daci_chars_override = chars
+            self.state.words_available = True
+            self.log.info("word segmentation: words=%s chars=%s", words, chars)
         self.log.debug(
             "typing pos=%s/%s finished=%s overlay=%s wrong=%s",
             self.state.session.pos,
@@ -669,6 +768,11 @@ class App:
         self._saved = False
         self.state.set_message("已重打本段")
 
+    def _refresh_words(self, segment: str) -> None:
+        if self.word_segmenter is not None:
+            self.word_segmenter = self.word_segmenter.for_text(segment)
+            self.state.words_available = True
+
     def advance(self) -> None:
         """Go to the next segment of this article, else pick a new article."""
         segs = self.state.article.segments(self.cfg.segment_chars)
@@ -676,6 +780,7 @@ class App:
         if nxt < len(segs):
             self.state.segment_total = len(segs)
             self.state.reset_run(segs[nxt], nxt)
+            self._refresh_words(segs[nxt])
             self.state.started_wall = time.time()
             self.state.started_perf = time.perf_counter()
             self.state.now = self.state.started_perf
@@ -701,6 +806,7 @@ class App:
         self.state.article = article
         self.state.segment_total = len(segs)
         self.state.reset_run(segs[0], 0)
+        self._refresh_words(segs[0])
         self.state.started_wall = time.time()
         self.state.started_perf = time.perf_counter()
         self.state.now = self.state.started_perf
@@ -726,6 +832,17 @@ class App:
             return
         if self.state.session.pos == 0:
             return
+        if (
+            self.state.engine is None
+            and self.word_segmenter is not None
+            and self.state.session.daci_override is None
+        ):
+            words, chars = self.word_segmenter.typed_word_stats(
+                self.state.segment, "".join(self.state.session.typed)
+            )
+            self.state.session.daci_override = words
+            self.state.session.daci_chars_override = chars
+            self.state.words_available = True
         self.state.refresh_stats()
         started = datetime.fromtimestamp(self.state.started_wall)
         record = build_record(
