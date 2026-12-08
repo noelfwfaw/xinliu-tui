@@ -107,23 +107,42 @@ def get_palette(name: str) -> Palette:
 
 
 def rich_theme(p: Palette) -> Theme:
-    return Theme(
-        {
-            "accent": Style(color=p.accent),
-            "accent2": Style(color=p.accent2),
-            "dim": Style(color=p.dim),
-            "border": Style(color=p.border),
-            "correct": Style(color=p.correct),
-            "wrong": Style(color=p.wrong, bold=True),
-            "current": Style.parse(p.current),
-            "chord": Style(color=p.chord, bold=True),
-            "warning": Style(color=p.warning),
-            "ok": Style(color=p.ok),
-            "title": Style.parse(p.title),
-            "label": Style(color=p.dim),
-            "value": Style(color=p.accent, bold=True),
-            "button": Style(color="bright_white", bgcolor="grey23", bold=True),
-            "button_accent": Style(color="black", bgcolor=p.accent, bold=True),
-            "selected": Style(color="black", bgcolor=p.accent, bold=True),
-        }
-    )
+    if p.name == "paper":
+        word_colors = (
+            "blue",
+            "magenta",
+            "dark_goldenrod",
+            "purple",
+            "dark_red",
+            "dark_green",
+        )
+    else:
+        word_colors = (
+            "bright_cyan",
+            "magenta",
+            "yellow",
+            "bright_blue",
+            "hot_pink",
+            "medium_purple1",
+        )
+    styles = {
+        "accent": Style(color=p.accent),
+        "accent2": Style(color=p.accent2),
+        "dim": Style(color=p.dim),
+        "border": Style(color=p.border),
+        "correct": Style(color=p.correct),
+        "wrong": Style(color=p.wrong, bold=True),
+        "current": Style.parse(p.current),
+        "chord": Style(color=p.chord, bold=True),
+        "warning": Style(color=p.warning),
+        "ok": Style(color=p.ok),
+        "title": Style.parse(p.title),
+        "label": Style(color=p.dim),
+        "value": Style(color=p.accent, bold=True),
+        "button": Style(color="bright_white", bgcolor="grey23", bold=True),
+        "button_accent": Style(color="black", bgcolor=p.accent, bold=True),
+        "selected": Style(color="black", bgcolor=p.accent, bold=True),
+    }
+    for index, color in enumerate(word_colors):
+        styles[f"word{index}"] = Style(color=color)
+    return Theme(styles)

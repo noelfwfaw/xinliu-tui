@@ -17,12 +17,12 @@ from rich.table import Table
 from rich.text import Text
 from rich.cells import cell_len
 
+from pathlib import Path
+
 from . import __app_name__, __app_name_en__, __tagline__
 from .chords import ChordStats, summarize_hands, hand_balance_best
 from .config import Config
-from .dicts import code_hint
-from pathlib import Path
-
+from .dicts import code_hint, word_color_styles
 from .scoring import bar, fmt_ms, fmt_time, grade_line, sparkline
 from .state import AppState, Hit
 
@@ -108,6 +108,7 @@ def _prompt_text(
     *,
     prefix: bool,
     is_current: bool,
+    word_styles: dict[int, str] | None = None,
 ) -> Text:
     target = state.segment
     typed = state.session.typed
@@ -128,7 +129,7 @@ def _prompt_text(
             if ch == " ":
                 shown = "␣"
         else:
-            style = "dim"
+            style = (word_styles or {}).get(i, "dim")
         t.append(shown, style=style)
     if pos >= end and is_current:
         t.append("▌", style="current")
@@ -175,6 +176,16 @@ def _header(state: AppState, width: int) -> RenderableType:
     else:
         mode = f"码表·{state.scheme_name}"
     left.append(f"  [{mode}]", style="warning")
+    if state.hint_enabled and state.hint_words:
+        hint = code_hint(
+            state.segment,
+            state.session.pos,
+            state.hint_words,
+            state.hint_max_len,
+        )
+        if hint is not None:
+            left.append("  编码 ", style="label")
+            left.append(f"{hint.word} {hint.code}", style="chord")
     if state.engine is not None and state.engine.buffer:
         left.append(f"  {state.engine.pending_text()}", style="chord")
     right = Text()
@@ -261,6 +272,11 @@ def _prompt_panel(state: AppState, width: int, height: int) -> Panel:
     if end_line - start_line < max_lines:
         start_line = max(0, end_line - max_lines)
     texts: list[RenderableType] = []
+    word_styles: dict[int, str] = {}
+    if state.hint_enabled and state.hint_words:
+        word_styles = word_color_styles(
+            state.segment, state.hint_words, state.hint_max_len
+        )
     if start_line > 0:
         texts.append(Text("  …", style="dim"))
     for li in range(start_line, end_line):
@@ -273,6 +289,7 @@ def _prompt_panel(state: AppState, width: int, height: int) -> Panel:
                 content_width,
                 prefix=True,
                 is_current=(li == cur),
+                word_styles=word_styles,
             )
         )
     if end_line < len(lines):
@@ -323,16 +340,6 @@ def _attempt_panel(state: AppState, width: int, height: int) -> Panel:
         title.append("暂停", style="warning")
     else:
         title.append("Esc退出 · Tab重打", style="dim")
-    if state.hint_enabled and state.hint_words:
-        hint = code_hint(
-            state.segment,
-            state.session.pos,
-            state.hint_words,
-            state.hint_max_len,
-        )
-        if hint is not None:
-            title.append("  ·  编码 ", style="label")
-            title.append(f"{hint.word} {hint.code}", style="chord")
     return Panel(
         Group(*body),
         title=title,

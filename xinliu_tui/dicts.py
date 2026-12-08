@@ -117,3 +117,55 @@ def code_hint(
     if not max_len:
         max_len = max((len(w) for w in words), default=1)
     return _lookup(text, pos, words, max_len)
+
+
+def word_spans(
+    text: str, words: dict[str, str], max_len: int = 0
+) -> list[tuple[int, int]]:
+    """Greedy longest-match, non-overlapping dictionary word spans."""
+    if not words or not text:
+        return []
+    if not max_len:
+        max_len = max((len(w) for w in words), default=1)
+    spans: list[tuple[int, int]] = []
+    pos = 0
+    size = len(text)
+    while pos < size:
+        found = None
+        for length in range(min(max_len, size - pos), 0, -1):
+            if text[pos : pos + length] in words:
+                found = (pos, pos + length)
+                break
+        if found:
+            spans.append(found)
+            pos = found[1]
+        else:
+            pos += 1
+    return spans
+
+
+def word_color_styles(
+    text: str,
+    words: dict[str, str],
+    max_len: int = 0,
+    colors: int = 6,
+) -> dict[int, str]:
+    """Map character positions of dictionary words to rotating word styles.
+
+    Consecutive word spans never share a color; the recent three colors are
+    avoided so two nearby words are easy to tell apart.
+    """
+    styles: dict[int, str] = {}
+    recent: list[int] = []
+    for start, end in word_spans(text, words, max_len):
+        for color in range(colors):
+            if color not in recent:
+                break
+        else:
+            color = 0
+        recent.append(color)
+        recent = recent[-3:]
+        style = f"word{color}"
+        for i in range(start, end):
+            styles[i] = style
+    return styles

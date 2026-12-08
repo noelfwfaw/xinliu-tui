@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from xinliu_tui.dicts import HintDict, code_hint
+from xinliu_tui.dicts import HintDict, code_hint, word_color_styles, word_spans
 
 
 class HintDictTests(unittest.TestCase):
@@ -30,6 +30,27 @@ class HintDictTests(unittest.TestCase):
             p.write_text("# comment\n一起 yq\n", encoding="utf-8")
             hd = HintDict.load(p)
             self.assertEqual(hd.words["一起"], "yq")
+
+    def test_word_spans_longest_match(self):
+        words = {"我们": "Uw", "一起": ";y", "练习": ";l"}
+        self.assertEqual(
+            word_spans("我们一起练习", words), [(0, 2), (2, 4), (4, 6)]
+        )
+        self.assertEqual(word_spans("天我们一起", words), [(1, 3), (3, 5)])
+        self.assertEqual(word_spans("", words), [])
+
+    def test_word_colors_adjacent_differ(self):
+        words = {w: "x" for w in ("我们", "一起", "练习", "并击", "节奏")}
+        text = "我们一起练习并击节奏天地"
+        styles = word_color_styles(text, words)
+        self.assertEqual(len(styles), 10)
+        # Every span gets one style, and neighbouring words differ.
+        colors = [styles[0], styles[2], styles[4], styles[6], styles[8]]
+        for a, b in zip(colors, colors[1:]):
+            self.assertNotEqual(a, b)
+        # Untyped non-dictionary characters have no word style.
+        self.assertNotIn(10, styles)
+        self.assertNotIn(11, styles)
 
 
 if __name__ == "__main__":

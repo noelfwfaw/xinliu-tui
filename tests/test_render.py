@@ -9,7 +9,7 @@ from xinliu_tui.articles import Article
 from xinliu_tui.chords import ChordStats, ChordTracker
 from xinliu_tui.config import Config
 from xinliu_tui.events import KeyEvent
-from xinliu_tui.render import build_layout
+from xinliu_tui.render import _prompt_text, build_layout
 from xinliu_tui.state import AppState
 from xinliu_tui.themes import get_palette, rich_theme
 from xinliu_tui.typing import TypingSession
@@ -182,6 +182,11 @@ class RenderTests(unittest.TestCase):
         text = self.render(state, width=120, height=34)
         self.assertIn("编码", text)
         self.assertIn("一下", text)
+        header = next(
+            (ln for ln in text.splitlines() if "[直打" in ln), ""
+        )
+        self.assertIn("编码", header)
+        self.assertIn("一下 y`", header)
         state.hint_enabled = False
         text = self.render(state, width=120, height=34)
         self.assertNotIn("编码", text)
@@ -196,6 +201,40 @@ class RenderTests(unittest.TestCase):
         actions = {h.action for h in state.hits}
         self.assertIn("dict_load", actions)
         self.assertIn("hint_toggle", actions)
+
+    def test_word_colors_prefer_typed_styles(self):
+        state = make_state()
+        state.segment = "我们一起"
+        state.session = TypingSession("我们一起")
+        styles = {0: "word0", 1: "word0", 2: "word1", 3: "word1"}
+        text = _prompt_text(
+            state,
+            2,
+            4,
+            10,
+            prefix=False,
+            is_current=False,
+            word_styles=styles,
+        )
+        self.assertEqual(
+            [span.style for span in text.spans], ["word1", "word1"]
+        )
+
+        for i, ch in enumerate("我们"):
+            state.session.note_key(ch, 1.0 + i)
+            state.session.type_char(ch, 1.0 + i)
+        text = _prompt_text(
+            state,
+            0,
+            2,
+            10,
+            prefix=False,
+            is_current=False,
+            word_styles=styles,
+        )
+        self.assertEqual(
+            [span.style for span in text.spans], ["correct", "correct"]
+        )
 
     def test_help_screen(self):
         text = self.render(make_state(), overlay="help")
