@@ -273,7 +273,7 @@ def _prompt_panel(state: AppState, width: int, height: int) -> Panel:
         start_line = max(0, end_line - max_lines)
     texts: list[RenderableType] = []
     word_styles: dict[int, str] = {}
-    if state.hint_enabled and state.hint_words:
+    if state.hint_words:
         word_styles = word_color_styles(
             state.segment, state.hint_words, state.hint_max_len
         )
