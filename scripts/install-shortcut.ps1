@@ -85,7 +85,9 @@ if ($SulubaoRoot) {
         $shortcut = $shell.CreateShortcut($path)
         # Target the batch launcher directly; Windows passes the quoted args.
         $shortcut.TargetPath = $launcher
-        $shortcut.Arguments = "--mode chord --sulubao `"$SulubaoRoot`""
+        # Keep debug logging on for this diagnostic shortcut; the log path is
+        # %USERPROFILE%\.xinliu-tui\debug.log.
+        $shortcut.Arguments = "--debug --mode chord --sulubao `"$SulubaoRoot`""
         $shortcut.WorkingDirectory = $root
         $shortcut.WindowStyle = 1
         $shortcut.Description = "XinLiu TUI - KongMing chord mode"

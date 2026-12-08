@@ -8,7 +8,7 @@ from rich.console import Console
 from xinliu_tui.app import App, make_demo_chord_events
 from xinliu_tui.articles import ArticleLibrary
 from xinliu_tui.config import Config
-from xinliu_tui.events import MouseEvent
+from xinliu_tui.events import KeyEvent, MouseEvent
 from xinliu_tui.input.base import FakeInput
 from xinliu_tui.render import build_layout
 from xinliu_tui.schemes import demo_paths, load_engine
@@ -58,6 +58,32 @@ class AppFlowTests(unittest.TestCase):
         self.assertTrue(rec["chords"])
         self.assertTrue(any(c["committed"] for c in rec["chords"]))
         self.assertTrue(rec["strokes"][0]["codes"])
+
+    def test_injected_ime_text_in_code_mode_warns_and_does_not_stick(self):
+        cfg = Config(save_history=False).normalized()
+        lib = ArticleLibrary([])
+        art = lib.get("并击演示")
+        d = demo_paths()
+        eng = load_engine(d.dict_path, d.map_path, [1], 8)
+        console = Console(theme=rich_theme(get_palette(cfg.theme)))
+        app = App(console, cfg, art, art.text, 0, 1, engine=eng, mode="chord",
+                  scheme_name="demo", backend=FakeInput(), library=lib)
+        ev = KeyEvent(1, 1.0, True, 0xE7, 0, "并", "并", injected=True)
+        app.handle(ev, 1.0)
+        self.assertTrue(app.state.ime_warning)
+        self.assertEqual(app.state.session.pos, 1)
+        self.assertFalse(app.state.tracker.busy)
+
+    def test_injected_ime_text_in_direct_mode_is_typed(self):
+        cfg = Config(save_history=False).normalized()
+        lib = ArticleLibrary([])
+        art = ArticleLibrary([]).get("并击演示")
+        console = Console(theme=rich_theme(get_palette(cfg.theme)))
+        app = App(console, cfg, art, art.text, 0, 1, backend=FakeInput(), library=lib)
+        ev = KeyEvent(1, 1.0, True, 0xE7, 0, art.text[0], art.text[0], injected=True)
+        app.handle(ev, 1.0)
+        self.assertEqual(app.state.session.pos, 1)
+        self.assertFalse(app.state.tracker.busy)
 
     def test_history_row_reloads_article(self):
         import json

@@ -360,7 +360,11 @@ class WindowsConsoleInput(InputBackend):
         else:
             key = normalize_key(vk, char)
         self._seq += 1
-        injected = vk == 0xE7  # VK_PACKET: Unicode injected by SendInput/IME
+        # VK_PACKET (0xE7) is Unicode injected by SendInput / an IME.  Some
+        # IMEs also commit a wide character with no scan code.
+        injected = vk == 0xE7 or (
+            bool(char) and ord(char) > 127 and scan == 0
+        )
         return KeyEvent(
             seq=self._seq,
             t=t,

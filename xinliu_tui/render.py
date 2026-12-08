@@ -439,7 +439,12 @@ def _footer(state: AppState, width: int, height: int) -> RenderableType:
     msg = state.message_text()
     line1 = Text()
     eng = state.engine
-    if eng is not None and eng.candidates:
+    if state.ime_warning:
+        line1.append(
+            "⚠ 输入法正在注入字符：请退出速录宝/切英文，内置码表需要物理键",
+            style="warning",
+        )
+    elif eng is not None and eng.candidates:
         line1.append("候选 ", style="label")
         x = cell_len("候选 ")
         for i, cand in enumerate(eng.candidates[:9]):
@@ -651,6 +656,11 @@ def _help_panel() -> Panel:
         "并击率 = 并击击数 / 总击数；均击 = 键数 / 击数；"
         "跨度 = 同击内首键到末键按下的时间差；按住 = 首键按下到末键抬起。",
         style="dim",
+    )
+    rules.append("\n")
+    rules.append(
+        "内置码表需要物理按键：如果正在运行速录宝输入法，它会先吃掉按键并只注入上屏字符，请退出或切换到英文后再打。",
+        style="warning",
     )
     rules.append("\n")
     rules.append(__tagline__, style="accent2")

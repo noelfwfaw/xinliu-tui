@@ -171,15 +171,35 @@ class App:
             self._mouse(ev, now)
             return
         self.log.debug(
-            "key %s key=%s char=%r repeat=%s ctrl=%s alt=%s",
+            "key %s key=%s char=%r repeat=%s ctrl=%s alt=%s injected=%s",
             "down" if ev.down else "up",
             ev.key,
             ev.char,
             ev.repeat,
             ev.ctrl,
             ev.alt,
+            ev.injected,
         )
         self.state.raw_events.append(ev)
+        if ev.injected:
+            # An IME / SendInput has already turned a chord into committed
+            # text.  Feeding it to ChordTracker would leave a dead held key,
+            # so keep it out of the physical-key path.  In code mode we still
+            # accept the committed text as a fallback, but warn that the
+            # built-in chord mapping cannot see the original keys.
+            if ev.down and ev.char and is_printable_char(ev.char):
+                if self.state.engine is not None:
+                    self.state.ime_warning = True
+                    self.state.set_message(
+                        "输入法正在注入字符：请退出速录宝/切英文，内置码表需要物理键",
+                        8.0,
+                    )
+                self.state.session.note_key(ev.key, ev.t)
+                self.state.session.type_text(ev.char, ev.t, via="ime")
+                self._after_char()
+            return
+        if ev.down and not ev.repeat:
+            self.state.ime_warning = False
         if self._global(ev, now):
             return
         if self.state.overlay in ("help", "chords"):

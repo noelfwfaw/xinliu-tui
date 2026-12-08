@@ -50,6 +50,7 @@ class AppState:
     overlay: str | None = None
     message: str = ""
     message_until: float = 0.0
+    ime_warning: bool = False
     last_engine: EngineResult | None = None
     last_stroke: Stroke | None = None
     stats: ChordStats = field(default_factory=ChordStats)
@@ -162,6 +163,7 @@ class AppState:
         self.article_cursor = 0
         self.article_scroll = 0
         self.chord_offset = 0
+        self.ime_warning = False
         self._sample_index = 0
         self._dirty = True
         if self.engine:
