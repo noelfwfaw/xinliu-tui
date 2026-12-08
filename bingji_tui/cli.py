@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import io
+import json
 from pathlib import Path
 import sys
 import time
@@ -62,6 +63,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-raw", action="store_true", help="不写原始按键回放")
     p.add_argument("--list", action="store_true", help="列出文章")
     p.add_argument("--history", action="store_true", help="列出历史成绩")
+    p.add_argument("--report", metavar="SESSION.json", help="查看某次会话的并击明细")
     p.add_argument("--clear-history", action="store_true", help="清空本程序的历史")
     p.add_argument("--simulate", nargs="?", const="auto", choices=["auto", "direct", "chord"], help="无交互生成快照")
     p.add_argument("--snapshot", metavar="PATH", help="快照输出前缀（配合 --simulate）")
@@ -177,6 +179,73 @@ def _print_articles(library: ArticleLibrary, console: Console) -> None:
     for a in library.list():
         table.add_row(a.article_id or "-", a.title, str(a.length), a.category)
     console.print(table)
+
+
+def _report(path: str, console: Console) -> int:
+    p = Path(path).expanduser()
+    if not p.is_file():
+        console.print(f"[red]找不到会话文件：{path}[/red]")
+        return 2
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        console.print(f"[red]读取失败：{exc}[/red]")
+        return 2
+    summary = data.get("summary", {})
+    stats = data.get("chord_stats", {})
+    meta = Table.grid(padding=(0, 2))
+    meta.add_column(style="label")
+    meta.add_column(style="value")
+    meta.add_row("文章", str(data.get("title", "")))
+    meta.add_row("模式", f"{data.get('mode', '')} / {data.get('scheme', '')}")
+    meta.add_row("时间", str(data.get("started_at", "")))
+    meta.add_row("阈值", f"gap {data.get('chord_gap_ms', '?')}ms · max span {data.get('chord_max_span_ms', '?')}ms")
+    console.print(meta)
+
+    perf = Table(box=None, padding=(0, 1))
+    perf.add_column("指标", style="label")
+    perf.add_column("值", justify="right", style="value")
+    for k, v in (
+        ("速度", f"{summary.get('speed', 0):.2f} 字/分"),
+        ("击键", f"{summary.get('jijian', 0):.2f} 键/秒"),
+        ("码长", f"{summary.get('machang', 0):.2f}"),
+        ("键准", f"{summary.get('key_accuracy', 0):.2f}%"),
+        ("连击", summary.get("max_combo", 0)),
+        ("并击", stats.get("chords", 0)),
+        ("并击率", f"{stats.get('chord_rate', 0):.1f}%"),
+        ("均击", f"{stats.get('avg_keys_per_stroke', 0):.2f}"),
+        ("键数", stats.get("keys", 0)),
+    ):
+        perf.add_row(str(k), str(v))
+    hist = stats.get("histogram", {})
+    console.print(perf)
+    console.print(
+        "键数分布: "
+        + "  ".join(f"{k}键={v}" for k, v in hist.items())
+    )
+
+    rows = data.get("chords") or data.get("strokes") or []
+    table = Table(title="并击明细", box=None, padding=(0, 1))
+    table.add_column("#", width=4, style="dim", justify="right")
+    table.add_column("键", style="chord")
+    table.add_column("跨度", justify="right")
+    table.add_column("按住", justify="right")
+    table.add_column("手", style="dim")
+    table.add_column("码", style="accent2")
+    table.add_column("上屏", style="correct")
+    for c in rows[:200]:
+        table.add_row(
+            str(c.get("id", "")),
+            str(c.get("keys_display") or "".join(c.get("keys", []))),
+            f"{c.get('span_ms', 0):.1f}ms",
+            f"{c.get('hold_ms', 0):.1f}ms",
+            str(c.get("hand", "")),
+            " ".join(c.get("codes", [])),
+            str(c.get("committed", "")),
+        )
+    if rows:
+        console.print(table)
+    return 0
 
 
 def _print_history(cfg: Config, console: Console) -> None:
@@ -385,6 +454,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.check:
         return _check(cfg, console)
+    if args.report:
+        return _report(args.report, console)
     if args.clear_history:
         from .history import clear_history
 

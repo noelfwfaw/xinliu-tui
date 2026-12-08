@@ -146,6 +146,8 @@ def build_record(
         "chords": chord_only,
         "strokes": chord_dicts,
         "chord_stats": stats.to_dict(),
+        "chord_gap_ms": cfg.chord_gap_ms,
+        "chord_max_span_ms": cfg.chord_max_span_ms,
         # context
         "article": segment,
         "raw_text": segment,

@@ -147,6 +147,8 @@ rhythm_cv         = std(gaps) / mean(gaps)
     "chords": [ ... ],         # 仅并击
     "strokes": [ ... ],        # 全部击
     "chord_stats": { ... },    # 汇总
+    "chord_gap_ms": 60,        # 本次分析阈值，便于复现
+    "chord_max_span_ms": 120,
     "article": "...",
     "title": "...",
     "time": 123.4,
