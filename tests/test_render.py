@@ -72,7 +72,6 @@ class RenderTests(unittest.TestCase):
         text = self.render(state)
         self.assertIn("打词", text)
         self.assertIn("3", text)
-        self.assertIn("打词率", text)
 
     def test_results_screen(self):
         text = self.render(make_state(), height=38, overlay="results")

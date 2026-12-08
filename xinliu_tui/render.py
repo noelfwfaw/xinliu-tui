@@ -47,9 +47,9 @@ def _key_chip(key: str) -> Text:
 
 
 def _metric(label: str, value: str, unit: str = "", style: str = "value") -> Text:
-    t = Text()
+    t = Text(no_wrap=True, overflow="ellipsis")
     t.append(label, style="label")
-    t.append("\n")
+    t.append(" ")
     t.append(value, style=style)
     if unit:
         t.append(" " + unit, style="dim")
@@ -178,18 +178,7 @@ def _header(state: AppState, width: int) -> RenderableType:
     return grid
 
 
-def _progress(state: AppState, width: int) -> RenderableType:
-    total = max(1, len(state.segment))
-    done = min(state.session.pos, total)
-    w = max(8, width - 16)
-    t = Text()
-    t.append(bar(done, total, w, "━", "─"), style="accent")
-    t.append(f" {done}/{total}  ", style="dim")
-    t.append(f"{100.0 * done / total:5.1f}%", style="value")
-    return t
-
-
-_METRIC_COUNT = 12
+_METRIC_COUNT = 10
 
 
 def metric_columns(width: int) -> int:
@@ -213,20 +202,15 @@ def _metrics(state: AppState, width: int) -> RenderableType:
         if s.daci_override is not None
         else sum(1 for w in s.word_commits if int(w.get("len", 0)) >= 2)
     )
-    daci_chars = (
-        s.daci_chars_override if s.daci_override is not None else s.daci_chars
-    )
-    daci_rate = 100.0 * daci_chars / s.target_len if s.target_len else 0.0
     input_unit = "击" if s.stroke_based else "键"
     values = [
         ("速度", f"{state.speed():.1f}", "字/分"),
         ("击键", dash if text_only else f"{state.jijian():.2f}", "" if text_only else f"{input_unit}/秒"),
-        ("字准" if text_only else "键准", f"{s.key_accuracy():.1f}", "%"),
         ("码长", dash if text_only else f"{s.machang():.2f}", "" if text_only else f"{input_unit}/字"),
+        ("字准" if text_only else "键准", f"{s.key_accuracy():.1f}", "%"),
         ("连击", f"{s.max_combo}", "x"),
         ("并击", dash if text_only else f"{st.chords}", "" if text_only else "次"),
         ("并击率", dash if text_only else f"{st.chord_rate:.1f}", "" if text_only else "%"),
-        ("均击", dash if text_only else f"{st.avg_keys_per_stroke:.2f}", "" if text_only else "键/击"),
         (
             "峰击",
             dash if text_only else f"{(st.peak_sps if s.stroke_based else st.peak_kps):.1f}",
@@ -234,12 +218,11 @@ def _metrics(state: AppState, width: int) -> RenderableType:
         ),
         ("键数", dash if text_only else f"{s.key_presses}", "" if text_only else "键"),
         ("打词", f"{daci}" if words_ok else dash, "" if words_ok else "词"),
-        ("打词率", f"{daci_rate:.1f}" if words_ok else dash, "" if words_ok else "%"),
     ]
     cols = metric_columns(width)
     table = Table.grid(expand=True, padding=(0, 2))
     for _ in range(cols):
-        table.add_column(ratio=1)
+        table.add_column(ratio=1, no_wrap=True)
     for i in range(0, len(values), cols):
         row = values[i : i + cols]
         cells = []
@@ -1021,29 +1004,31 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
     width = max(20, width)
     height = max(10, height)
     state.hits.clear()
+    overlay = state.overlay is not None
     metrics_rows = (_METRIC_COUNT + metric_columns(width) - 1) // metric_columns(width)
-    metrics_h = metrics_rows * 2 + 1
-    body_top = 2 + metrics_h + 1
-    body_height = height - metrics_h - 5
+    metrics_h = metrics_rows
+    body_top = 1
+    body_height = height - 1 - (0 if overlay else metrics_h) - 2
     show_side = (
         state.config.show_side_panel
         and width >= _SIDE_MIN_WIDTH
         and height >= 26
-        and state.overlay not in ("results", "help", "history", "articles", "chords")
+        and state.overlay is None
     )
     root = Layout(name="root")
-    root.split_column(
-        Layout(name="header", size=2),
-        Layout(name="metrics", size=metrics_h),
-        Layout(name="progress", size=1),
-        Layout(name="body", ratio=1),
-        Layout(name="footer", size=2),
-    )
+    parts = [Layout(name="header", size=1)]
+    if not overlay:
+        parts.append(Layout(name="body", ratio=1))
+        parts.append(Layout(name="metrics", size=metrics_h))
+    else:
+        parts.append(Layout(name="body", ratio=1))
+    parts.append(Layout(name="footer", size=2))
+    root.split_column(*parts)
     root["header"].update(_header(state, width))
-    root["metrics"].update(_metrics(state, width))
-    root["progress"].update(_progress(state, width))
+    if not overlay:
+        root["metrics"].update(_metrics(state, width))
     root["footer"].update(_footer(state, width, height))
-    state.hits.append(Hit(0, 0, width, 2, "articles"))
+    state.hits.append(Hit(0, 0, width, 1, "articles"))
 
     body = root["body"]
     if state.overlay == "help":
@@ -1091,7 +1076,13 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
         main["attempt"].update(_attempt_panel(state, main_w, attempt_h))
         state.hits.append(Hit(0, body_top, main_w, body_top + prompt_h, "recenter"))
         state.hits.append(
-            Hit(width - _SIDE_WIDTH, body_top, width, height - 2, "chord_detail")
+            Hit(
+                width - _SIDE_WIDTH,
+                body_top,
+                width,
+                height - 2 - metrics_h,
+                "chord_detail",
+            )
         )
         state.divider_body_h = prompt_h + attempt_h
         state.divider_prompt_h = prompt_h
