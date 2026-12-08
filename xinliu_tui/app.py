@@ -81,6 +81,7 @@ class App:
             auto_refresh=False,
             transient=False,
             redirect_stderr=False,
+            vertical_overflow="crop",
         )
         try:
             with live:
@@ -96,8 +97,19 @@ class App:
                     if self.state.paused and self.state.overlay is None:
                         # Keep the clock from drifting while paused.
                         pass
-                    dirty = self.state._dirty or (
-                        now - self._last_render > max(0.1, 1.0 / self.cfg.refresh_hz)
+                    # Redraw on real state changes, plus a slow timer tick for
+                    # elapsed time.  A continuous 10-20 fps redraw makes some
+                    # Windows console hosts look like they are flickering.
+                    timer_due = (
+                        now - self._last_render > 1.0
+                        and self.state.session.first_key_t is not None
+                        and not self.state.finished
+                        and not self.state.paused
+                        and self.state.overlay is None
+                    )
+                    min_interval = 1.0 / max(1, self.cfg.refresh_hz)
+                    dirty = (self.state._dirty or timer_due) and (
+                        now - self._last_render >= min_interval
                     )
                     if dirty:
                         w, h = self.backend.size()

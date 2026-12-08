@@ -96,8 +96,14 @@ class AppState:
 
     def tick(self, now: float) -> None:
         self.now = now
-        # One point per second of active typing.
-        if self.session.first_key_t is not None and not self.paused:
+        # One point per second of active typing; a finished result screen is
+        # static and must not schedule redraws.
+        if (
+            self.session.first_key_t is not None
+            and not self.paused
+            and not self.finished
+            and self.session.finished_at is None
+        ):
             idx = int(max(0.0, now - self.session.first_key_t))
             if idx > self._sample_index:
                 self._sample_index = idx

@@ -28,10 +28,22 @@ from .chords import ChordTracker
 
 
 def _console(cfg: Config) -> Console:
+    # Enable VT before Rich detects the terminal.  Otherwise Rich caches
+    # legacy_windows=True and Live(screen=True) does a full redraw every frame.
+    legacy_windows = None
+    if sys.platform == "win32":
+        try:
+            from .input.windows import enable_vt_output
+
+            if enable_vt_output():
+                legacy_windows = False
+        except Exception:
+            pass
     return Console(
         theme=rich_theme(get_palette(cfg.theme)),
         highlight=False,
         soft_wrap=False,
+        legacy_windows=legacy_windows,
     )
 
 

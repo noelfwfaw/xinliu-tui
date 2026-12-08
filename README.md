@@ -204,6 +204,17 @@ export_hyper = true
 - `--simulate` 不写真实历史，只用于截图和测试。
 - 不对任何第三方词库/键位表的正确性、合法性或可用性做保证。
 
+## 常见问题
+
+**页面一直闪？**
+
+0.2.1 修复了两个原因：
+
+1. Rich 的 `Console` 在 Windows 控制台启用 VT 之前创建，导致它缓存了 `legacy_windows=True`，`Live(screen=True)` 退化成逐行擦除/重绘；
+2. 空闲时也按 10–20 fps 持续重绘。
+
+现在会在创建 `Console` 前启用 VT，并且只在状态变化或每秒计时更新时重绘。若仍然闪，请优先使用 Windows Terminal 运行 `xinliu.cmd`，避免旧版 conhost；`refresh_hz` 只是重绘上限，不是定时器频率。
+
 ## 开发
 
 ```bash

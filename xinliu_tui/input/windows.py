@@ -117,6 +117,27 @@ _k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
 _k32.WaitForSingleObject.restype = wintypes.DWORD
 
 
+def enable_vt_output() -> bool:
+    """Enable ANSI/VT processing on the current stdout console.
+
+    Must be called before Rich creates its ``Console``: Rich caches the
+    console capability, and a stale ``legacy_windows=True`` makes
+    ``Live(screen=True)`` fall back to legacy line-by-line redraws.
+    """
+    h_out = _k32.GetStdHandle(STD_OUTPUT_HANDLE)
+    mode = wintypes.DWORD()
+    if not _k32.GetConsoleMode(h_out, ctypes.byref(mode)):
+        return False
+    new_mode = (
+        mode.value
+        | ENABLE_PROCESSED_OUTPUT
+        | ENABLE_VIRTUAL_TERMINAL_PROCESSING
+    )
+    if not _k32.SetConsoleMode(h_out, new_mode):
+        return False
+    return bool(new_mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING)
+
+
 def _console_size() -> tuple[int, int]:
     try:
         size = os.get_terminal_size()
