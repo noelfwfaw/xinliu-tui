@@ -76,6 +76,18 @@ class AppFlowTests(unittest.TestCase):
         self.assertEqual(app.state.session.pos, 1)
         self.assertFalse(app.state.tracker.busy)
 
+    def test_wide_char_without_injected_flag_is_still_text(self):
+        cfg = Config(save_history=False).normalized()
+        lib = ArticleLibrary([])
+        art = lib.get("并击演示")
+        console = Console(theme=rich_theme(get_palette(cfg.theme)))
+        app = App(console, cfg, art, art.text, 0, 1, backend=FakeInput(), library=lib)
+        ev = KeyEvent(1, 1.0, True, 0, 0, art.text[0], art.text[0])
+        app.handle(ev, 1.0)
+        self.assertTrue(app.state.text_only)
+        self.assertEqual(app.state.session.pos, 1)
+        self.assertFalse(app.state.tracker.busy)
+
     def test_injected_ime_text_in_direct_mode_is_typed(self):
         cfg = Config(save_history=False).normalized()
         lib = ArticleLibrary([])

@@ -181,25 +181,19 @@ class App:
             ev.injected,
         )
         self.state.raw_events.append(ev)
-        if ev.injected:
-            # An IME / SendInput has already turned a chord into committed
-            # text.  Feeding it to ChordTracker would leave a dead held key,
-            # so keep it out of the physical-key path.  In code mode we still
-            # accept the committed text as a fallback, but warn that the
-            # built-in chord mapping cannot see the original keys.
-            if ev.down and ev.char and is_printable_char(ev.char):
-                self.state.text_only = True
-                self.state.session.text_only = True
-                if self.state.engine is not None:
-                    self.state.ime_warning = True
-                    self.state.set_message(
-                        "输入法正在注入字符：请退出速录宝/切英文，内置码表需要物理键",
-                        8.0,
-                    )
-                # Do not count injected text as a physical key: otherwise
-                # keys/strokes/均击/码长 become mathematically inconsistent.
-                self.state.session.type_text(ev.char, ev.t, via="ime")
-                self._after_char()
+        # An IME / SendInput has already turned a chord into committed text.
+        # Wide characters are also IME output: a physical keyboard cannot
+        # produce them as a single key event.  Keeping them out of the tracker
+        # avoids a dead held key and lets direct mode accept the text.
+        if ev.injected or (
+            ev.down
+            and ev.char
+            and not ev.char.isascii()
+            and is_printable_char(ev.char)
+            and not ev.ctrl
+            and not ev.alt
+        ):
+            self._handle_ime_text(ev, now)
             return
         if ev.down and not ev.repeat:
             self.state.ime_warning = False
@@ -235,6 +229,22 @@ class App:
 
         if ev.down and not ev.repeat and not ev.ctrl and not ev.alt:
             self._typing_key(ev, now)
+
+    def _handle_ime_text(self, ev: KeyEvent, now: float) -> None:
+        if not ev.down or not ev.char or not is_printable_char(ev.char):
+            return
+        self.state.text_only = True
+        self.state.session.text_only = True
+        if self.state.engine is not None:
+            self.state.ime_warning = True
+            self.state.set_message(
+                "输入法正在注入字符：请退出速录宝/切英文，内置码表需要物理键",
+                8.0,
+            )
+        # Do not count injected text as a physical key: otherwise
+        # keys/strokes/均击/码长 become mathematically inconsistent.
+        self.state.session.type_text(ev.char, ev.t, via="ime")
+        self._after_char()
 
     def _global(self, ev: KeyEvent, now: float) -> bool:
         if not ev.down or ev.repeat:
