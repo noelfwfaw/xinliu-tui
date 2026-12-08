@@ -163,7 +163,7 @@ def build_record(
         "saved_at": _stamp(),
         "app": f"bingji-tui {__version__}",
         "platform": platform.platform(),
-        "replay_data": [e.to_dict() for e in events],
+        "replay_data": [e.to_dict() for e in events] if cfg.record_raw else [],
     }
     return record
 
