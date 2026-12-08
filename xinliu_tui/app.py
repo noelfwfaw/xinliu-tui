@@ -153,6 +153,16 @@ class App:
                         self._apply_engine(auto, now)
                 for ev in events:
                     self.handle(ev, now)
+                if (
+                    self._ime_group
+                    and not self.state.finished
+                    and now - self._ime_group_last > self._ime_gap
+                ):
+                    # Close the word as soon as the commit burst stops, so the
+                    # live 打词 counter updates without waiting for the next
+                    # keystroke.
+                    self._flush_ime_group()
+                    self.state._dirty = True
                 if self.state.finished and not self._saved:
                     self.save(auto=True)
                 # Redraw on real state changes, plus a slow timer tick for
@@ -309,6 +319,12 @@ class App:
             self._after_char()
 
     def _flush_ime_group(self) -> None:
+        if self._ime_group:
+            self.log.debug(
+                "ime group size=%s text=%s",
+                len(self._ime_group),
+                "".join(self._ime_group),
+            )
         if len(self._ime_group) >= 2:
             self._ime_words += 1
             self._ime_chars += len(self._ime_group)
@@ -322,11 +338,18 @@ class App:
         if not ev.down or not ev.char or not is_printable_char(ev.char):
             return
         if self.state.engine is None:
-            if self._ime_group and ev.t - self._ime_group_last > self._ime_gap:
+            gap = ev.t - self._ime_group_last if self._ime_group else 0.0
+            if self._ime_group and gap > self._ime_gap:
                 self._flush_ime_group()
             self._ime_group.append(ev.char)
             self._ime_group_last = ev.t
             self.state.words_available = True
+            self.log.debug(
+                "ime char=%r gap=%.0fms group=%s",
+                ev.char,
+                gap * 1000.0,
+                len(self._ime_group),
+            )
         if not self.hook_active:
             self.state.text_only = True
             self.state.session.text_only = True

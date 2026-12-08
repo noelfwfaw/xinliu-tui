@@ -188,6 +188,9 @@ def _progress(state: AppState, width: int) -> RenderableType:
     return t
 
 
+_METRIC_COUNT = 12
+
+
 def metric_columns(width: int) -> int:
     if width >= 110:
         return 5
@@ -203,6 +206,16 @@ def _metrics(state: AppState, width: int) -> RenderableType:
     st = state.stats
     text_only = state.text_only or s.text_only
     dash = "—"
+    words_ok = state.engine is not None or state.words_available
+    daci = (
+        s.daci_override
+        if s.daci_override is not None
+        else sum(1 for w in s.word_commits if int(w.get("len", 0)) >= 2)
+    )
+    daci_chars = (
+        s.daci_chars_override if s.daci_override is not None else s.daci_chars
+    )
+    daci_rate = 100.0 * daci_chars / s.target_len if s.target_len else 0.0
     values = [
         ("速度", f"{state.speed():.1f}", "字/分"),
         ("击键", dash if text_only else f"{state.jijian():.2f}", "" if text_only else "键/秒"),
@@ -214,6 +227,8 @@ def _metrics(state: AppState, width: int) -> RenderableType:
         ("均击", dash if text_only else f"{st.avg_keys_per_stroke:.2f}", "" if text_only else "键/击"),
         ("峰击", dash if text_only else f"{st.peak_kps:.1f}", "" if text_only else "键/秒"),
         ("键数", dash if text_only else f"{s.key_presses}", "" if text_only else "键"),
+        ("打词", f"{daci}" if words_ok else dash, "" if words_ok else "词"),
+        ("打词率", f"{daci_rate:.1f}" if words_ok else dash, "" if words_ok else "%"),
     ]
     cols = metric_columns(width)
     table = Table.grid(expand=True, padding=(0, 2))
@@ -742,8 +757,8 @@ def _help_panel() -> Panel:
         ("Ctrl+S", "保存本次成绩"),
         ("Ctrl+Q", "直接退出"),
         ("鼠标", "点底部按钮；滚轮翻页；点历史行回放；点侧栏看并击明细"),
-        ("Space", "码表模式：提交候选"),
-        ("1-9", "码表模式：选择候选"),
+        ("Space", "内置码表：提交候选"),
+        ("1-9", "内置码表：选择候选"),
         ("Backspace", "删字 / 删编码"),
         ("Ctrl+Backspace", "清空卡住的编码/当前键组"),
     ]:
@@ -762,7 +777,13 @@ def _help_panel() -> Panel:
     )
     rules.append("\n")
     rules.append(
-        "内置码表需要物理按键：如果正在运行速录宝输入法，它会先吃掉按键并只注入上屏字符，请退出或切换到英文后再打。",
+        "打词：一次上屏超过一个字，即同一组连续提交的字符 ≥2 时记 1 个词；"
+        "不需要词库，逐字提交不算。\n",
+        style="dim",
+    )
+    rules.append(
+        "速录宝外接模式：速录宝保持运行并负责上屏，底层 hook 记录物理并击；"
+        "只有 --mode chord 的内置码表才需要退出速录宝。",
         style="warning",
     )
     rules.append("\n")
@@ -964,7 +985,7 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
     width = max(20, width)
     height = max(10, height)
     state.hits.clear()
-    metrics_rows = (10 + metric_columns(width) - 1) // metric_columns(width)
+    metrics_rows = (_METRIC_COUNT + metric_columns(width) - 1) // metric_columns(width)
     metrics_h = metrics_rows * 2 + 1
     body_top = 2 + metrics_h + 1
     body_height = height - metrics_h - 5

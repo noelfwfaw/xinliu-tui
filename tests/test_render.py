@@ -60,8 +60,19 @@ class RenderTests(unittest.TestCase):
         text = self.render(make_state())
         self.assertIn("速度", text)
         self.assertIn("并击", text)
+        self.assertIn("打词", text)
         self.assertIn("跟打", text)
         self.assertIn("输入", text)
+
+    def test_live_daci_metric(self):
+        state = make_state()
+        state.words_available = True
+        state.session.daci_override = 3
+        state.session.daci_chars_override = 7
+        text = self.render(state)
+        self.assertIn("打词", text)
+        self.assertIn("3", text)
+        self.assertIn("打词率", text)
 
     def test_results_screen(self):
         text = self.render(make_state(), height=38, overlay="results")
