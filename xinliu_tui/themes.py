@@ -122,5 +122,8 @@ def rich_theme(p: Palette) -> Theme:
             "title": Style.parse(p.title),
             "label": Style(color=p.dim),
             "value": Style(color=p.accent, bold=True),
+            "button": Style(color="bright_white", bgcolor="grey23", bold=True),
+            "button_accent": Style(color="black", bgcolor=p.accent, bold=True),
+            "selected": Style(color="black", bgcolor=p.accent, bold=True),
         }
     )

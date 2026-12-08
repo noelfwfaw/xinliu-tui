@@ -280,6 +280,34 @@ class KeyEvent:
 
 
 @dataclass(slots=True)
+class MouseEvent:
+    """A mouse event from the console (0-based cell coordinates)."""
+
+    t: float
+    x: int
+    y: int
+    action: str  # down | up | double | wheel
+    button: str = "left"  # left | right | middle | none
+    wheel: int = 0
+    shift: bool = False
+    ctrl: bool = False
+    alt: bool = False
+
+    def to_dict(self) -> dict:
+        return {
+            "t": round(self.t, 6),
+            "x": self.x,
+            "y": self.y,
+            "action": self.action,
+            "button": self.button,
+            "wheel": self.wheel,
+            "shift": self.shift,
+            "ctrl": self.ctrl,
+            "alt": self.alt,
+        }
+
+
+@dataclass(slots=True)
 class ResizeEvent:
     t: float
     width: int

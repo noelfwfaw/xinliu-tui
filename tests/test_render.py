@@ -83,6 +83,22 @@ class RenderTests(unittest.TestCase):
         self.assertIn("速度", text)
         self.assertIn("并击", text)
 
+    def test_article_overlay(self):
+        state = make_state()
+        from xinliu_tui.articles import ArticleLibrary
+
+        state.articles = ArticleLibrary([]).list()
+        text = self.render(state, height=38, overlay="articles")
+        self.assertIn("文章", text)
+        self.assertIn("A Quiet Keyboard", text)
+        self.assertTrue(any(h.action == "article_open" for h in state.hits))
+
+    def test_chord_overlay(self):
+        state = make_state()
+        text = self.render(state, height=38, overlay="chords")
+        self.assertIn("并击明细", text)
+        self.assertIn("键数分布", text)
+
 
 if __name__ == "__main__":
     unittest.main()

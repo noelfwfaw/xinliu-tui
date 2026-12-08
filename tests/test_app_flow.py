@@ -8,7 +8,9 @@ from rich.console import Console
 from xinliu_tui.app import App, make_demo_chord_events
 from xinliu_tui.articles import ArticleLibrary
 from xinliu_tui.config import Config
+from xinliu_tui.events import MouseEvent
 from xinliu_tui.input.base import FakeInput
+from xinliu_tui.render import build_layout
 from xinliu_tui.schemes import demo_paths, load_engine
 from xinliu_tui.state import AppState
 from xinliu_tui.themes import get_palette, rich_theme
@@ -56,6 +58,72 @@ class AppFlowTests(unittest.TestCase):
         self.assertTrue(rec["chords"])
         self.assertTrue(any(c["committed"] for c in rec["chords"]))
         self.assertTrue(rec["strokes"][0]["codes"])
+
+    def test_history_row_reloads_article(self):
+        import json
+        import tempfile
+        from pathlib import Path
+
+        cfg = Config(save_history=False, export_hyper=False).normalized()
+        lib = ArticleLibrary([])
+        art = lib.get("并击演示")
+        console = Console(theme=rich_theme(get_palette(cfg.theme)))
+        app = App(
+            console,
+            cfg,
+            art,
+            art.text,
+            0,
+            1,
+            backend=FakeInput(),
+            library=lib,
+        )
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "session.json"
+            p.write_text(
+                json.dumps(
+                    {"title": "旧文章", "article": "我们一起练习并击"},
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            app.state.history = [{"session_file": str(p)}]
+            app._load_history_at(0)
+            self.assertEqual(app.state.overlay, None)
+            self.assertIn("旧文章", app.state.article.title)
+            self.assertEqual(app.state.segment, "我们一起练习并击")
+
+    def test_mouse_toolbar_and_article_browser(self):
+        cfg = Config(save_history=False, export_hyper=False).normalized()
+        lib = ArticleLibrary([])
+        art = lib.get("并击演示")
+        d = demo_paths()
+        eng = load_engine(d.dict_path, d.map_path, [1], 8)
+        console = Console(theme=rich_theme(get_palette(cfg.theme)))
+        app = App(
+            console,
+            cfg,
+            art,
+            art.text,
+            0,
+            1,
+            engine=eng,
+            mode="chord",
+            scheme_name="demo",
+            backend=FakeInput(),
+            library=lib,
+        )
+        build_layout(app.state, 120, 38)
+        hit = next(h for h in app.state.hits if h.action == "articles")
+        app.handle(MouseEvent(1.0, hit.x0, hit.y0, "down", "left"), 1.0)
+        self.assertEqual(app.state.overlay, "articles")
+        self.assertTrue(app.state.articles)
+
+        build_layout(app.state, 120, 38)
+        row = next(h for h in app.state.hits if h.action == "article_open")
+        app.handle(MouseEvent(1.1, row.x0, row.y0, "down", "left"), 1.1)
+        self.assertIsNone(app.state.overlay)
+        self.assertEqual(app.state.article.title, app.state.articles[row.payload].title)
 
 
 if __name__ == "__main__":

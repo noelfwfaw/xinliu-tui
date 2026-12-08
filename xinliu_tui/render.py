@@ -20,11 +20,25 @@ from rich.cells import cell_len
 from . import __app_name__, __app_name_en__, __tagline__
 from .chords import ChordStats, summarize_hands, hand_balance_best
 from .scoring import bar, fmt_ms, fmt_time, grade_line, sparkline
-from .state import AppState
+from .state import AppState, Hit
 
 _BREAK_CHARS = set(" ，。！？；：、,.!?;:）】」』”’\n")
 _SIDE_MIN_WIDTH = 98
 _SIDE_WIDTH = 36
+
+
+def _fit(text: str, width: int) -> str:
+    """Truncate/pad by terminal cells (CJK characters are two cells)."""
+    width = max(0, width)
+    out: list[str] = []
+    used = 0
+    for ch in str(text):
+        w = cell_len(ch)
+        if used + w > width:
+            break
+        out.append(ch)
+        used += w
+    return "".join(out) + " " * (width - used)
 
 
 def _key_chip(key: str) -> Text:
@@ -217,7 +231,8 @@ def _prompt_panel(state: AppState, width: int, height: int) -> Panel:
     pos = min(state.session.pos, len(state.segment))
     cur = _current_line(lines, pos)
     max_lines = max(2, height - 2)
-    start_line = max(0, cur - max_lines // 2)
+    center = max(0, min(len(lines) - 1, cur + state.prompt_scroll))
+    start_line = max(0, center - max_lines // 2)
     end_line = min(len(lines), start_line + max_lines)
     if end_line - start_line < max_lines:
         start_line = max(0, end_line - max_lines)
@@ -396,10 +411,48 @@ def _rhythm_panel(state: AppState) -> Panel:
     )
 
 
-def _footer(state: AppState, width: int) -> RenderableType:
+def _tool_buttons(state: AppState) -> list[tuple[str, str]]:
+    if state.overlay in ("help", "history", "articles", "chords"):
+        return [("返回", "close"), ("帮助", "help"), ("文章", "articles"), ("退出", "quit")]
+    if state.overlay == "results":
+        return [
+            ("重打", "restart"),
+            ("下段", "advance"),
+            ("历史", "history"),
+            ("文章", "articles"),
+            ("保存", "save"),
+            ("退出", "quit"),
+        ]
+    return [
+        ("并击", "chord_detail"),
+        ("帮助", "help"),
+        ("文章", "articles"),
+        ("重打", "restart"),
+        ("继续" if state.paused else "暂停", "pause"),
+        ("保存", "save"),
+        ("历史", "history"),
+        ("退出", "quit"),
+    ]
+
+
+def _footer(state: AppState, width: int, height: int) -> RenderableType:
     msg = state.message_text()
     line1 = Text()
-    if msg:
+    eng = state.engine
+    if eng is not None and eng.candidates:
+        line1.append("候选 ", style="label")
+        x = cell_len("候选 ")
+        for i, cand in enumerate(eng.candidates[:9]):
+            label = f"{i + 1} {cand}"
+            cell = f" {label} "
+            w = cell_len(cell)
+            if x + w > width:
+                break
+            line1.append(cell, style="button")
+            state.hits.append(Hit(x, height - 2, x + w, height - 1, "candidate", i))
+            x += w + 1
+            line1.append(" ")
+    elif msg:
         line1.append("● ", style="warning")
         line1.append(msg, style="warning")
     else:
@@ -417,12 +470,18 @@ def _footer(state: AppState, width: int) -> RenderableType:
             )
         line1.append("   用时 ", style="label")
         line1.append(fmt_time(state.elapsed()), style="value")
-    line2 = Text(
-        "Esc退出  F1帮助  F2下段/换文  F3历史  Tab重打  Ctrl+P暂停  Ctrl+S保存  Ctrl+Q退出",
-        style="dim",
-    )
-    if width < 90:
-        line2 = Text("Esc退出  F1帮助  F2下段/换文  Tab重打  Ctrl+P暂停", style="dim")
+
+    line2 = Text()
+    x = 0
+    for label, action in _tool_buttons(state):
+        cell = f" {label} "
+        w = cell_len(cell)
+        if x + w > width:
+            break
+        line2.append(cell, style="button")
+        state.hits.append(Hit(x, height - 1, x + w, height, action))
+        x += w + 1
+        line2.append(" ")
     return Group(line1, line2)
 
 
@@ -565,13 +624,16 @@ def _help_panel() -> Panel:
     keys.add_column(width=14, style="accent2")
     keys.add_column(style="dim")
     for k, desc in [
-        ("Esc", "退出（结果页需按两次）"),
+        ("Esc", "关闭浮层；主界面/结果页退出"),
+        ("F1", "帮助与统计口径"),
         ("Tab / Ctrl+R", "重打本段"),
         ("F2", "下一段 / 换文"),
         ("F3", "历史成绩"),
+        ("F4", "文章库（可点击载入）"),
         ("Ctrl+P", "暂停 / 继续"),
         ("Ctrl+S", "保存本次成绩"),
         ("Ctrl+Q", "直接退出"),
+        ("鼠标", "点底部按钮；滚轮翻页；点历史行回放；点侧栏看并击明细"),
         ("Space", "码表模式：提交候选"),
         ("1-9", "码表模式：选择候选"),
         ("Backspace", "删字 / 删编码"),
@@ -600,31 +662,185 @@ def _help_panel() -> Panel:
     )
 
 
-def _history_panel(state: AppState) -> Panel:
-    table = Table(expand=True, box=box.SIMPLE_HEAD, show_edge=False, padding=(0, 1))
-    table.add_column("时间", width=16, style="dim")
-    table.add_column("文章", ratio=1)
-    table.add_column("速度", justify="right")
-    table.add_column("击键", justify="right")
-    table.add_column("并击", justify="right")
-    table.add_column("并击率", justify="right")
-    table.add_column("键准", justify="right")
-    for row in state.history[:18]:
-        table.add_row(
-            str(row.get("started_at", ""))[:16],
-            str(row.get("title", ""))[:28],
-            f"{float(row.get('speed') or 0):.1f}",
-            f"{float(row.get('jijian') or 0):.2f}",
-            str(row.get("chords", "—")),
-            f"{float(row.get('chord_rate') or 0):.1f}%",
-            f"{float(row.get('key_accuracy') or 0):.1f}%",
-        )
-    if not state.history:
-        table.add_row("—", "还没有保存过成绩", "", "", "", "", "")
+def _history_panel(state: AppState, top: int, width: int, height: int) -> Panel:
+    rows = max(1, height - 3)
+    total = len(state.history)
+    offset = max(0, min(state.history_offset, max(0, total - rows)))
+    state.history_offset = offset
+    content_w = max(30, width - 4)
+    title_w = max(8, content_w - (16 + 6 + 5 + 4 + 6 + 6 + 6))
+    header = Text()
+    header.append(
+        _fit("时间", 16)
+        + " "
+        + _fit("文章", title_w)
+        + " "
+        + _fit("速度", 6)
+        + " "
+        + _fit("击键", 5)
+        + " "
+        + _fit("并击", 4)
+        + " "
+        + _fit("并击率", 6)
+        + " "
+        + _fit("键准", 6),
+        style="label",
+    )
+    lines: list[RenderableType] = [header]
+    if total:
+        for i, row in enumerate(state.history[offset : offset + rows]):
+            line = Text()
+            line.append(_fit(str(row.get("started_at", ""))[:16], 16) + " ", style="dim")
+            line.append(_fit(str(row.get("title", "")), title_w) + " ", style="accent2")
+            line.append(f"{float(row.get('speed') or 0):>6.1f} ", style="value")
+            line.append(f"{float(row.get('jijian') or 0):>5.2f} ", style="value")
+            line.append(f"{str(row.get('chords', '—')):>4} ", style="chord")
+            line.append(f"{float(row.get('chord_rate') or 0):>5.1f}% ", style="dim")
+            line.append(f"{float(row.get('key_accuracy') or 0):>5.1f}%", style="dim")
+            lines.append(line)
+            state.hits.append(
+                Hit(0, top + 2 + i, width, top + 3 + i, "history_load", offset + i)
+            )
+    else:
+        lines.append(Text("还没有保存过成绩", style="dim"))
     return Panel(
-        table,
-        title=Text("历史成绩  F3/Esc 返回", style="title"),
+        Group(*lines),
+        title=Text("历史成绩 · 点击重打 · 滚轮 · F3/Esc 返回", style="title"),
         border_style="accent",
+        box=box.ROUNDED,
+        padding=(0, 1),
+    )
+
+
+def _articles_panel(state: AppState, top: int, width: int, height: int) -> Panel:
+    rows = max(1, height - 3)
+    items = state.articles
+    total = len(items)
+    if total:
+        state.article_cursor = max(0, min(state.article_cursor, total - 1))
+        if state.article_cursor < state.article_scroll:
+            state.article_scroll = state.article_cursor
+        elif state.article_cursor >= state.article_scroll + rows:
+            state.article_scroll = state.article_cursor - rows + 1
+        state.article_scroll = max(0, min(state.article_scroll, max(0, total - rows)))
+    else:
+        state.article_scroll = 0
+
+    content_w = max(24, width - 4)
+    title_w = max(8, content_w - 2 - 1 - 4 - 1 - 8 - 1 - 4)
+    header = Text()
+    header.append("  " + _fit("标题", title_w) + " " + "字数" + " " + _fit("分类", 8) + " " + _fit("来源", 4), style="label")
+    lines: list[RenderableType] = [header]
+    if total:
+        for i, art in enumerate(items[state.article_scroll : state.article_scroll + rows]):
+            idx = state.article_scroll + i
+            selected = idx == state.article_cursor
+            line = Text()
+            line.append("▸ " if selected else "  ", style="selected" if selected else "dim")
+            line.append(_fit(art.title, title_w) + " ", style="selected" if selected else "accent2")
+            line.append(f"{art.length:>4} ", style="dim")
+            line.append(_fit(art.category, 8) + " ", style="dim")
+            source = "文件" if art.source != "builtin" else "内置"
+            line.append(_fit(source, 4), style="dim")
+            lines.append(line)
+            state.hits.append(
+                Hit(0, top + 2 + i, width, top + 3 + i, "article_open", idx)
+            )
+    else:
+        lines.append(Text("没有可用的文章", style="dim"))
+    return Panel(
+        Group(*lines),
+        title=Text("文章 · 点击/Enter 载入 · 滚轮 · F4/Esc 返回", style="title"),
+        border_style="accent",
+        box=box.ROUNDED,
+        padding=(0, 1),
+    )
+
+
+def _keyboard_rows(state: AppState) -> list[Text]:
+    rows = ["1234567890", "qwertyuiop", "asdfghjkl;", "zxcvbnm,./"]
+    last = {k.key for k in (state.last_stroke.keys if state.last_stroke else [])}
+    counts = state.stats.key_counts
+    out: list[Text] = []
+    for row in rows:
+        t = Text()
+        for ch in row:
+            if ch in last:
+                style = "selected"
+            elif counts.get(ch):
+                style = "accent2"
+            else:
+                style = "dim"
+            t.append(f" {ch} ", style=style)
+        out.append(t)
+    space = Text("        ")
+    style = "selected" if "space" in last else ("accent2" if counts.get("space") else "dim")
+    space.append(" space ", style=style)
+    out.append(space)
+    return out
+
+
+def _chord_panel(state: AppState, body_height: int) -> Panel:
+    st = state.stats
+    t = Table.grid(expand=True, padding=(0, 2))
+    t.add_column(width=12, style="label")
+    t.add_column(justify="right", style="value")
+    t.add_column(width=12, style="label")
+    t.add_column(justify="right", style="value")
+    pairs = [
+        ("并击数", f"{st.chords}", "并击率", f"{st.chord_rate:.1f}%"),
+        ("总击数", f"{st.strokes}", "均击", f"{st.avg_keys_per_stroke:.2f}"),
+        ("最大并击", f"{st.max_chord_keys} 键", "双手率", f"{st.both_hands_rate:.1f}%"),
+        ("跨度中位", fmt_ms(st.span_p50_ms), "跨度 P90", fmt_ms(st.span_p90_ms)),
+        ("峰击", f"{st.peak_kps:.1f} 键/秒", "节奏 CV", f"{st.rhythm_cv:.3f}"),
+        ("当量击键", f"{st.equiv_jijian:.2f}", "当量码长", f"{st.equiv_machang:.2f}"),
+    ]
+    for a, b, c, d in pairs:
+        t.add_row(a, b, c, d)
+    hist = Text("键数分布  ", style="label")
+    for label, value in st.histogram.items():
+        hist.append(f"{label}键 ", style="dim")
+        hist.append(f"{value}  ", style="accent2")
+    hist.append("\n键法  ", style="label")
+    hist.append(summarize_hands(st), style="dim")
+
+    top = Text("高频并击  ", style="label")
+    if st.top_chords:
+        for keys, count in st.top_chords:
+            top.append(f"{keys}×{count}  ", style="chord")
+    else:
+        top.append("—", style="dim")
+
+    show_keyboard = body_height >= 24
+    rows = max(3, min(14, body_height - (18 if show_keyboard else 13)))
+    table = Table(box=box.SIMPLE_HEAD, show_edge=False, padding=(0, 1), expand=True)
+    table.add_column("#", width=4, style="dim", justify="right")
+    table.add_column("键", style="chord")
+    table.add_column("跨度", justify="right")
+    table.add_column("按住", justify="right")
+    table.add_column("手", style="dim")
+    table.add_column("码", style="accent2")
+    table.add_column("上屏", style="correct")
+    recent = state.tracker.completed[-rows:]
+    for s in recent:
+        table.add_row(
+            str(s.id),
+            s.keys_display,
+            f"{s.span_ms:.1f}ms",
+            f"{s.hold_ms:.1f}ms",
+            s.hand_kind,
+            " ".join(s.codes),
+            s.committed,
+        )
+    body: list[RenderableType] = [t, hist, top]
+    if show_keyboard:
+        body.append(Text("键位热力（本击高亮）", style="label"))
+        body.extend(_keyboard_rows(state))
+    body.append(table)
+    return Panel(
+        Group(*body),
+        title=Text("并击明细 · Esc/返回 关闭", style="title"),
+        border_style="chord",
         box=box.ROUNDED,
         padding=(0, 1),
     )
@@ -633,13 +849,16 @@ def _history_panel(state: AppState) -> Panel:
 def build_layout(state: AppState, width: int, height: int) -> Layout:
     width = max(20, width)
     height = max(10, height)
+    state.hits.clear()
     metrics_rows = (10 + metric_columns(width) - 1) // metric_columns(width)
     metrics_h = metrics_rows * 2 + 1
+    body_top = 2 + metrics_h + 1
+    body_height = height - metrics_h - 5
     show_side = (
         state.config.show_side_panel
         and width >= _SIDE_MIN_WIDTH
         and height >= 26
-        and state.overlay not in ("results", "help", "history")
+        and state.overlay not in ("results", "help", "history", "articles", "chords")
     )
     root = Layout(name="root")
     root.split_column(
@@ -652,17 +871,24 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
     root["header"].update(_header(state, width))
     root["metrics"].update(_metrics(state, width))
     root["progress"].update(_progress(state, width))
-    root["footer"].update(_footer(state, width))
+    root["footer"].update(_footer(state, width, height))
+    state.hits.append(Hit(0, 0, width, 2, "articles"))
 
     body = root["body"]
     if state.overlay == "help":
         body.update(_help_panel())
         return root
     if state.overlay == "history":
-        body.update(_history_panel(state))
+        body.update(_history_panel(state, body_top, width, body_height))
+        return root
+    if state.overlay == "articles":
+        body.update(_articles_panel(state, body_top, width, body_height))
+        return root
+    if state.overlay == "chords":
+        body.update(_chord_panel(state, body_height))
         return root
     if state.overlay == "results":
-        body.update(_result_panel(state, height - metrics_h - 5))
+        body.update(_result_panel(state, body_height))
         return root
     if state.paused:
         body.update(
@@ -687,9 +913,14 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
             Layout(name="attempt", size=max(5, min(9, height // 5))),
         )
         prompt_h = height - 2 - metrics_h - 1 - 2 - main["attempt"].size
-        main["prompt"].update(_prompt_panel(state, width - _SIDE_WIDTH, prompt_h))
+        main_w = width - _SIDE_WIDTH
+        main["prompt"].update(_prompt_panel(state, main_w, prompt_h))
         main["attempt"].update(
-            _attempt_panel(state, width - _SIDE_WIDTH, main["attempt"].size)
+            _attempt_panel(state, main_w, main["attempt"].size)
+        )
+        state.hits.append(Hit(0, body_top, main_w, body_top + prompt_h, "recenter"))
+        state.hits.append(
+            Hit(width - _SIDE_WIDTH, body_top, width, height - 2, "chord_detail")
         )
         side = body["side"]
         side.split_column(
@@ -708,4 +939,5 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
         prompt_h = height - 2 - metrics_h - 1 - 2 - body["attempt"].size
         body["prompt"].update(_prompt_panel(state, width, prompt_h))
         body["attempt"].update(_attempt_panel(state, width, body["attempt"].size))
+        state.hits.append(Hit(0, body_top, width, body_top + prompt_h, "recenter"))
     return root

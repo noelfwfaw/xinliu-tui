@@ -15,7 +15,7 @@ import shutil
 import sys
 import time
 
-from ..events import KeyEvent, ResizeEvent, normalize_key
+from ..events import KeyEvent, MouseEvent, ResizeEvent, normalize_key
 from .base import InputBackend, InputUnavailable
 
 _SPECIAL = {
@@ -62,9 +62,15 @@ class FallbackInput(InputBackend):
 
         self._old = termios.tcgetattr(self._fd)
         tty.setraw(self._fd)
+        # SGR mouse: buttons + wheel, no drag.
+        sys.stdout.write("\x1b[?1000h\x1b[?1006h")
+        sys.stdout.flush()
         self._started = True
 
     def close(self) -> None:
+        if self._started:
+            sys.stdout.write("\x1b[?1000l\x1b[?1006l")
+            sys.stdout.flush()
         if self._started and self._old is not None:
             import termios
 
@@ -119,15 +125,57 @@ class FallbackInput(InputBackend):
             )
         return out
 
-    def _decode_available(self) -> list[KeyEvent]:
+    def _decode_available(self) -> list[KeyEvent | MouseEvent]:
         raw = os.read(self._fd, 4096)
         text = self._decoder.decode(raw)
         text = self._buf + text
         self._buf = ""
-        out: list[KeyEvent] = []
+        out: list[KeyEvent | MouseEvent] = []
         i = 0
         while i < len(text):
             if text[i] == "\x1b":
+                if text.startswith("\x1b[<", i):
+                    end = i + 3
+                    while end < len(text) and text[end] not in "Mm":
+                        end += 1
+                    if end >= len(text):
+                        self._buf = text[i:]
+                        break
+                    body = text[i + 3 : end]
+                    term = text[end]
+                    try:
+                        b, x, y = (int(v) for v in body.split(";"))
+                    except ValueError:
+                        i = end + 1
+                        continue
+                    now = time.perf_counter()
+                    if b in (64, 65):
+                        out.append(
+                            MouseEvent(
+                                t=now,
+                                x=max(0, x - 1),
+                                y=max(0, y - 1),
+                                action="wheel",
+                                button="none",
+                                wheel=1 if b == 64 else -1,
+                            )
+                        )
+                    else:
+                        motion = bool(b & 32)
+                        base = b & 3
+                        button = {0: "left", 1: "middle", 2: "right"}.get(base, "none")
+                        if not motion:
+                            out.append(
+                                MouseEvent(
+                                    t=now,
+                                    x=max(0, x - 1),
+                                    y=max(0, y - 1),
+                                    action="down" if term == "M" else "up",
+                                    button=button,
+                                )
+                            )
+                    i = end + 1
+                    continue
                 # Give an escape sequence a chance to be complete.
                 seq = text[i : i + 3]
                 if seq in _SPECIAL:
@@ -166,10 +214,10 @@ class FallbackInput(InputBackend):
             i += 1
         return out
 
-    def poll(self, timeout: float = 0.0) -> list[KeyEvent | ResizeEvent]:
+    def poll(self, timeout: float = 0.0) -> list[KeyEvent | MouseEvent | ResizeEvent]:
         if not self._started:
             self.start()
-        events: list[KeyEvent | ResizeEvent] = []
+        events: list[KeyEvent | MouseEvent | ResizeEvent] = []
         size = self._measure()
         if size != self._size:
             self._size = size

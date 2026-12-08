@@ -14,6 +14,12 @@
 - [Rich](https://github.com/Textualize/rich) — MIT License. Used for terminal
   rendering, layout, tables and SVG export.
 
+## Interaction inspiration
+
+- [dazitui](https://github.com/JackTheMico/dazitui) (MIT) — inspiration for the
+  clickable function bar, article browser, session history and key-layout
+  visualization. No source code or data from that project is bundled here.
+
 ## Interoperability formats
 
 - A pickle export named `hyper_compatible.db` mirrors field names used by

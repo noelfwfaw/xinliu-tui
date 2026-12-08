@@ -7,7 +7,10 @@ from xinliu_tui.events import KeyEvent
 
 if sys.platform == "win32":
     from xinliu_tui.input.windows import (
+        DOUBLE_CLICK,
         KEY_EVENT_RECORD,
+        MOUSE_EVENT_RECORD,
+        MOUSE_WHEELED,
         SHIFT_PRESSED,
         WindowsConsoleInput,
     )
@@ -18,9 +21,19 @@ class WindowsConversionTests(unittest.TestCase):
     def make(self):
         w = WindowsConsoleInput.__new__(WindowsConsoleInput)
         w._held = set()
+        w._mouse_down = set()
         w._seq = 0
         w._pending_high_surrogate = None
         return w
+
+    def mouse(self, x=10, y=5, buttons=0, flags=0, state=0):
+        r = MOUSE_EVENT_RECORD()
+        r.dwMousePosition.X = x
+        r.dwMousePosition.Y = y
+        r.dwButtonState = buttons
+        r.dwEventFlags = flags
+        r.dwControlKeyState = state
+        return r
 
     def rec(self, vk, char, down=True, state=0):
         r = KEY_EVENT_RECORD()
@@ -70,6 +83,29 @@ class WindowsConversionTests(unittest.TestCase):
         w._convert_key(self.rec(0xE7, high), 1.0)
         e = w._convert_key(self.rec(0xE7, low), 1.01)
         self.assertEqual(e.char, high + low)
+
+    def test_mouse_click(self):
+        w = self.make()
+        down = w._convert_mouse(self.mouse(buttons=1), 1.0)
+        self.assertEqual(len(down), 1)
+        self.assertEqual(down[0].action, "down")
+        self.assertEqual((down[0].x, down[0].y), (10, 5))
+        up = w._convert_mouse(self.mouse(buttons=0), 1.1)
+        self.assertEqual(up[0].action, "up")
+
+    def test_mouse_wheel(self):
+        w = self.make()
+        ev = w._convert_mouse(self.mouse(buttons=120 << 16, flags=MOUSE_WHEELED), 1.0)
+        self.assertEqual(ev[0].action, "wheel")
+        self.assertGreater(ev[0].wheel, 0)
+        ev = w._convert_mouse(self.mouse(buttons=(-120 & 0xFFFF) << 16, flags=MOUSE_WHEELED), 1.1)
+        self.assertLess(ev[0].wheel, 0)
+
+    def test_mouse_double(self):
+        w = self.make()
+        w._convert_mouse(self.mouse(buttons=1), 1.0)
+        ev = w._convert_mouse(self.mouse(buttons=1, flags=DOUBLE_CLICK), 1.1)
+        self.assertEqual(ev[0].action, "double")
 
 
 if __name__ == "__main__":

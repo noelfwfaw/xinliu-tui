@@ -3,7 +3,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections import deque
 
-from ..events import KeyEvent, ResizeEvent
+from ..events import KeyEvent, MouseEvent, ResizeEvent
 
 
 class InputUnavailable(RuntimeError):

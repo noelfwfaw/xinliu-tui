@@ -8,7 +8,7 @@ import os
 import sys
 import time
 
-from ..events import KeyEvent, ResizeEvent, VK, normalize_key
+from ..events import KeyEvent, MouseEvent, ResizeEvent, VK, normalize_key
 from .base import InputBackend, InputUnavailable
 
 if sys.platform != "win32":  # pragma: no cover - imported only on Windows
@@ -35,7 +35,19 @@ ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x0004
 DISABLE_NEWLINE_AUTO_RETURN = 0x0008
 
 KEY_EVENT = 0x0001
+MOUSE_EVENT = 0x0002
 WINDOW_BUFFER_SIZE_EVENT = 0x0004
+
+MOUSE_MOVED = 0x0001
+DOUBLE_CLICK = 0x0002
+MOUSE_WHEELED = 0x0004
+MOUSE_HWHEELED = 0x0008
+
+FROM_LEFT_1ST_BUTTON_PRESSED = 0x0001
+RIGHTMOST_BUTTON_PRESSED = 0x0002
+FROM_LEFT_2ND_BUTTON_PRESSED = 0x0004
+FROM_LEFT_3RD_BUTTON_PRESSED = 0x0008
+FROM_LEFT_4TH_BUTTON_PRESSED = 0x0010
 
 RIGHT_ALT_PRESSED = 0x0001
 LEFT_ALT_PRESSED = 0x0002
@@ -170,6 +182,7 @@ class WindowsConsoleInput(InputBackend):
         self._old_in: int | None = None
         self._old_out: int | None = None
         self._held: set[int] = set()
+        self._mouse_down: set[int] = set()
         self._seq = 0
         self._pending_high_surrogate: str | None = None
         self._size = _console_size()
@@ -194,13 +207,12 @@ class WindowsConsoleInput(InputBackend):
         self._old_out = int(out_mode.value)
 
         new_in = in_mode.value
-        new_in |= ENABLE_EXTENDED_FLAGS | ENABLE_WINDOW_INPUT
+        new_in |= ENABLE_EXTENDED_FLAGS | ENABLE_WINDOW_INPUT | ENABLE_MOUSE_INPUT
         new_in &= ~(
             ENABLE_LINE_INPUT
             | ENABLE_ECHO_INPUT
             | ENABLE_PROCESSED_INPUT
             | ENABLE_QUICK_EDIT_MODE
-            | ENABLE_MOUSE_INPUT
             | ENABLE_INSERT_MODE
             | ENABLE_VIRTUAL_TERMINAL_INPUT
         )
@@ -247,12 +259,73 @@ class WindowsConsoleInput(InputBackend):
                     ev = self._convert_key(rec.Event.KeyEvent, now + i * 1e-6)
                     if ev is not None:
                         events.append(ev)
+                elif rec.EventType == MOUSE_EVENT:
+                    mouse = self._convert_mouse(rec.Event.MouseEvent, now + i * 1e-6)
+                    events.extend(mouse)
                 elif rec.EventType == WINDOW_BUFFER_SIZE_EVENT:
                     self._size = _console_size()
                     self._resized = True
                     events.append(ResizeEvent(now, *self._size))
             _k32.GetNumberOfConsoleInputEvents(self._h_in, ctypes.byref(available))
         return events
+
+    def _convert_mouse(self, rec: MOUSE_EVENT_RECORD, t: float) -> list[MouseEvent]:
+        state = int(rec.dwButtonState)
+        flags = int(rec.dwEventFlags)
+        ctrl_state = int(rec.dwControlKeyState)
+        x = int(rec.dwMousePosition.X)
+        y = int(rec.dwMousePosition.Y)
+        shift = bool(ctrl_state & SHIFT_PRESSED)
+        ctrl = bool(ctrl_state & (LEFT_CTRL_PRESSED | RIGHT_CTRL_PRESSED))
+        alt = bool(ctrl_state & (LEFT_ALT_PRESSED | RIGHT_ALT_PRESSED))
+        out: list[MouseEvent] = []
+
+        if flags & (MOUSE_WHEELED | MOUSE_HWHEELED):
+            raw = (state >> 16) & 0xFFFF
+            if raw > 0x7FFF:
+                raw -= 0x10000
+            out.append(
+                MouseEvent(
+                    t=t,
+                    x=x,
+                    y=y,
+                    action="wheel",
+                    button="none",
+                    wheel=raw,
+                    shift=shift,
+                    ctrl=ctrl,
+                    alt=alt,
+                )
+            )
+            return out
+
+        current: set[int] = set()
+        if state & FROM_LEFT_1ST_BUTTON_PRESSED:
+            current.add(0)
+        if state & RIGHTMOST_BUTTON_PRESSED:
+            current.add(1)
+        if state & FROM_LEFT_2ND_BUTTON_PRESSED:
+            current.add(2)
+        if state & FROM_LEFT_3RD_BUTTON_PRESSED:
+            current.add(3)
+        if state & FROM_LEFT_4TH_BUTTON_PRESSED:
+            current.add(4)
+        names = {0: "left", 1: "right", 2: "middle", 3: "x1", 4: "x2"}
+
+        for b in current - self._mouse_down:
+            out.append(
+                MouseEvent(t=t, x=x, y=y, action="down", button=names[b], shift=shift, ctrl=ctrl, alt=alt)
+            )
+        for b in self._mouse_down - current:
+            out.append(
+                MouseEvent(t=t, x=x, y=y, action="up", button=names[b], shift=shift, ctrl=ctrl, alt=alt)
+            )
+        self._mouse_down = current
+        if flags & DOUBLE_CLICK and not out:
+            out.append(
+                MouseEvent(t=t, x=x, y=y, action="double", button="left", shift=shift, ctrl=ctrl, alt=alt)
+            )
+        return out
 
     def _convert_key(self, rec: KEY_EVENT_RECORD, t: float) -> KeyEvent | None:
         vk = int(rec.wVirtualKeyCode)

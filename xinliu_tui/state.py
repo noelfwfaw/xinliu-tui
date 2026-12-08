@@ -12,6 +12,21 @@ from .themes import Palette
 from .typing import TypingSession
 
 
+@dataclass(slots=True)
+class Hit:
+    """Clickable rectangle in screen cells (0-based, inclusive start/exclusive end)."""
+
+    x0: int
+    y0: int
+    x1: int
+    y1: int
+    action: str
+    payload: object | None = None
+
+    def contains(self, x: int, y: int) -> bool:
+        return self.x0 <= x < self.x1 and self.y0 <= y < self.y1
+
+
 @dataclass
 class AppState:
     article: Article
@@ -43,6 +58,13 @@ class AppState:
     keyacc_series: list[float] = field(default_factory=list)
     history: list[dict] = field(default_factory=list)
     raw_events: list[KeyEvent] = field(default_factory=list)
+    hits: list[Hit] = field(default_factory=list)
+    prompt_scroll: int = 0
+    history_offset: int = 0
+    articles: list = field(default_factory=list)
+    article_cursor: int = 0
+    article_scroll: int = 0
+    chord_offset: int = 0
     input_name: str = "windows"
     saved_paths: dict = field(default_factory=dict)
     result_record: dict | None = None
@@ -135,6 +157,11 @@ class AppState:
         self.paused = False
         self.pause_started = None
         self.pause_total = 0.0
+        self.prompt_scroll = 0
+        self.history_offset = 0
+        self.article_cursor = 0
+        self.article_scroll = 0
+        self.chord_offset = 0
         self._sample_index = 0
         self._dirty = True
         if self.engine:

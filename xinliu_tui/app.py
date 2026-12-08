@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from datetime import datetime
+import json
+from pathlib import Path
 import time
 
 from rich.console import Console
@@ -10,7 +12,7 @@ from rich.console import Console
 from .articles import Article, ArticleLibrary
 from .chords import ChordTracker
 from .config import Config
-from .events import KeyEvent, ResizeEvent, is_printable_char
+from .events import KeyEvent, MouseEvent, ResizeEvent, is_printable_char
 from .history import build_record, load_index, save_session
 from .input.base import FakeInput, InputBackend, InputUnavailable
 from .render import build_layout
@@ -64,6 +66,8 @@ class App:
         self._last_render = 0.0
         self._pending_width = 0
         self._pending_height = 0
+        self._last_click_t = 0.0
+        self._last_click_xy = (-1, -1)
 
     # -- public --------------------------------------------------------
     def run(self) -> None:
@@ -120,16 +124,25 @@ class App:
         self._quit = True
 
     # -- events --------------------------------------------------------
-    def handle(self, ev: KeyEvent | ResizeEvent, now: float) -> None:
+    def handle(self, ev: KeyEvent | MouseEvent | ResizeEvent, now: float) -> None:
         if isinstance(ev, ResizeEvent):
             self._pending_width = ev.width
             self._pending_height = ev.height
             self.state._dirty = True
             return
+        if isinstance(ev, MouseEvent):
+            self._mouse(ev, now)
+            return
         self.state.raw_events.append(ev)
         if self._global(ev, now):
             return
-        if self.state.overlay in ("help", "history"):
+        if self.state.overlay in ("help", "chords"):
+            return
+        if self.state.overlay == "history":
+            self._history_key(ev)
+            return
+        if self.state.overlay == "articles":
+            self._articles_key(ev)
             return
         if self.state.overlay == "results":
             self._results_key(ev, now)
@@ -159,16 +172,14 @@ class App:
             return False
         key = ev.key
         if key == "esc":
-            if self.state.overlay in ("help", "history"):
+            if self.state.overlay == "results":
+                self.request_quit()
+            elif self.state.overlay is not None:
                 self.state.overlay = None
-            elif self.state.overlay == "results":
-                self._quit = True
             elif self.state.paused:
                 self.resume(now)
             else:
-                if self.state.session.pos and not self._saved:
-                    self.save(auto=True)
-                self._quit = True
+                self.request_quit()
             self.state._dirty = True
             return True
         if key == "f1":
@@ -176,12 +187,10 @@ class App:
             self.state._dirty = True
             return True
         if key == "f3":
-            if self.state.overlay == "history":
-                self.state.overlay = None
-            else:
-                self.state.history = load_index(self.cfg)
-                self.state.overlay = "history"
-            self.state._dirty = True
+            self.toggle_history()
+            return True
+        if key == "f4":
+            self.toggle_articles()
             return True
         if key == "f2":
             self.advance()
@@ -202,11 +211,94 @@ class App:
             self.save(auto=False)
             return True
         if (key == "q" and ev.ctrl) or (key == "c" and ev.ctrl):
-            if self.state.session.pos and not self._saved:
-                self.save(auto=True)
-            self._quit = True
+            self.request_quit()
             return True
         return False
+
+    def request_quit(self) -> None:
+        if self.state.session.pos and not self._saved:
+            self.save(auto=True)
+        self._quit = True
+
+    def toggle_history(self) -> None:
+        if self.state.overlay == "history":
+            self.state.overlay = None
+        else:
+            self.state.history = load_index(self.cfg)
+            self.state.history_offset = 0
+            self.state.overlay = "history"
+        self.state._dirty = True
+
+    def open_articles(self) -> None:
+        if self.state.overlay == "articles":
+            self.state.overlay = None
+            self.state._dirty = True
+            return
+        if not self.library:
+            self.state.set_message("没有文章库")
+            return
+        arts = self.library.list()
+        self.state.articles = arts
+        cursor = 0
+        for i, art in enumerate(arts):
+            if (
+                art.article_id == self.state.article.article_id
+                or art.title == self.state.article.title
+            ):
+                cursor = i
+                break
+        self.state.article_cursor = cursor
+        self.state.article_scroll = max(0, cursor - 3)
+        self.state.overlay = "articles"
+        self.state._dirty = True
+
+    def toggle_articles(self) -> None:
+        self.open_articles()
+
+    def _articles_key(self, ev: KeyEvent) -> None:
+        if not ev.down or ev.repeat:
+            return
+        key = ev.key
+        total = len(self.state.articles)
+        if not total:
+            return
+        if key in ("up", "k"):
+            self.state.article_cursor -= 1
+        elif key in ("down", "j"):
+            self.state.article_cursor += 1
+        elif key in ("pageup", "h"):
+            self.state.article_cursor -= 8
+        elif key in ("pagedown", "l"):
+            self.state.article_cursor += 8
+        elif key == "home":
+            self.state.article_cursor = 0
+        elif key == "end":
+            self.state.article_cursor = total - 1
+        elif key in ("enter", "space"):
+            self._load_article_at(self.state.article_cursor)
+            return
+        else:
+            return
+        self.state.article_cursor = max(0, min(total - 1, self.state.article_cursor))
+        self.state._dirty = True
+
+    def _history_key(self, ev: KeyEvent) -> None:
+        if not ev.down or ev.repeat:
+            return
+        if ev.key in ("up", "k"):
+            self.state.history_offset -= 1
+        elif ev.key in ("down", "j"):
+            self.state.history_offset += 1
+        elif ev.key == "pageup":
+            self.state.history_offset -= 5
+        elif ev.key == "pagedown":
+            self.state.history_offset += 5
+        elif ev.key == "home":
+            self.state.history_offset = 0
+        else:
+            return
+        self.state.history_offset = max(0, min(len(self.state.history) - 1, self.state.history_offset))
+        self.state._dirty = True
 
     def _results_key(self, ev: KeyEvent, now: float) -> None:
         if not ev.down or ev.repeat:
@@ -216,13 +308,132 @@ class App:
         elif ev.key == "n":
             self.advance()
         elif ev.key == "h":
-            self.state.history = load_index(self.cfg)
-            self.state.overlay = "history"
+            self.toggle_history()
         elif ev.key == "s":
             self.save(auto=False)
         elif ev.key == "f1":
             self.state.overlay = "help"
         self.state._dirty = True
+
+    # -- mouse ---------------------------------------------------------
+    def _mouse(self, ev: MouseEvent, now: float) -> None:
+        if ev.action == "wheel":
+            step = -1 if ev.wheel > 0 else 1
+            if self.state.overlay == "articles":
+                total = len(self.state.articles)
+                if total:
+                    self.state.article_cursor = max(
+                        0, min(total - 1, self.state.article_cursor + step)
+                    )
+                    self.state._dirty = True
+            elif self.state.overlay == "history":
+                self.state.history_offset = max(
+                    0,
+                    min(len(self.state.history) - 1, self.state.history_offset + step * 3),
+                )
+                self.state._dirty = True
+            elif self.state.overlay in (None, "results"):
+                self.state.prompt_scroll = max(
+                    -500, min(500, self.state.prompt_scroll + step)
+                )
+                self.state._dirty = True
+            return
+        if ev.action != "down" or ev.button != "left":
+            return
+        # Windows may deliver a second down for a double-click; do not run
+        # the same button twice and accidentally load two overlays.
+        if (
+            now - self._last_click_t < 0.25
+            and abs(ev.x - self._last_click_xy[0]) <= 1
+            and abs(ev.y - self._last_click_xy[1]) <= 1
+        ):
+            return
+        self._last_click_t = now
+        self._last_click_xy = (ev.x, ev.y)
+        hit = self._hit_at(ev.x, ev.y)
+        if hit is not None:
+            self._activate_hit(hit, now)
+
+    def _hit_at(self, x: int, y: int):
+        for hit in reversed(self.state.hits):
+            if hit.contains(x, y):
+                return hit
+        return None
+
+    def _activate_hit(self, hit, now: float) -> None:
+        action = hit.action
+        if action == "candidate":
+            eng = self.state.engine
+            if eng is not None:
+                self._apply_engine(eng.select(int(hit.payload)), now)
+            return
+        if action == "article_open":
+            self._load_article_at(int(hit.payload))
+            return
+        if action == "history_load":
+            self._load_history_at(int(hit.payload))
+            return
+        if action == "recenter":
+            self.state.prompt_scroll = 0
+            self.state._dirty = True
+            return
+        if action == "close":
+            self.state.overlay = None
+            self.state._dirty = True
+        elif action == "help":
+            self.state.overlay = None if self.state.overlay == "help" else "help"
+            self.state._dirty = True
+        elif action == "articles":
+            self.open_articles()
+        elif action == "history":
+            self.toggle_history()
+        elif action == "chord_detail":
+            self.state.overlay = "chords"
+            self.state._dirty = True
+        elif action == "restart":
+            self.restart()
+        elif action == "advance":
+            self.advance()
+        elif action == "pause":
+            if self.state.paused:
+                self.resume(now)
+            else:
+                self.pause(now)
+        elif action == "save":
+            self.save(auto=False)
+        elif action == "quit":
+            self.request_quit()
+
+    def _load_article_at(self, index: int) -> None:
+        if 0 <= index < len(self.state.articles):
+            self.load_article(self.state.articles[index])
+
+    def _load_history_at(self, index: int) -> None:
+        if not (0 <= index < len(self.state.history)):
+            return
+        row = self.state.history[index]
+        path = row.get("session_file")
+        if not path:
+            self.state.set_message("这条历史没有会话文件")
+            return
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            self.state.set_message("读取历史失败")
+            return
+        text = data.get("article") or data.get("raw_text") or ""
+        if not text:
+            self.state.set_message("历史里没有文章正文")
+            return
+        title = str(data.get("title") or row.get("title") or "历史文章")
+        art = Article(
+            title=f"{title}（回放）",
+            text=text,
+            category="历史",
+            source=str(path),
+            article_id=f"history-{index}",
+        )
+        self.load_article(art)
 
     def _is_consumed_code_key(self, ev: KeyEvent, now: float) -> bool:
         eng = self.state.engine
@@ -330,6 +541,7 @@ class App:
         self.state._dirty = True
 
     def _after_char(self) -> None:
+        self.state.prompt_scroll = 0
         self.state.refresh_stats()
         if self.state.session.finished and not self.state.finished:
             self.state.finished = True
