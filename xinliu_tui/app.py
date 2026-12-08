@@ -110,8 +110,10 @@ class App:
                     self._last_render = now
                     screen.update(layout, self._pending_width, self._pending_height)
         finally:
-            self.backend.close()
-            screen.stop()
+            try:
+                self.backend.close()
+            finally:
+                screen.stop()
         self._print_exit()
 
     def close(self) -> None:
