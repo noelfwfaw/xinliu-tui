@@ -62,6 +62,9 @@ class AppState:
     jijian_series: list[float] = field(default_factory=list)
     keyacc_series: list[float] = field(default_factory=list)
     history: list[dict] = field(default_factory=list)
+    history_totals: dict = field(
+        default_factory=lambda: {"days": 0, "total": 0, "today": 0}
+    )
     raw_events: list[KeyEvent] = field(default_factory=list)
     hits: list[Hit] = field(default_factory=list)
     prompt_scroll: int = 0

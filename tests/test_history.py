@@ -11,11 +11,31 @@ from xinliu_tui.articles import Article
 from xinliu_tui.chords import ChordStats, ChordTracker
 from xinliu_tui.config import Config
 from xinliu_tui.events import KeyEvent
-from xinliu_tui.history import build_record, load_index, save_session
+from xinliu_tui.history import build_record, load_index, load_totals, save_session
 from xinliu_tui.typing import TypingSession
 
 
 class HistoryTests(unittest.TestCase):
+    def test_totals(self):
+        with tempfile.TemporaryDirectory() as td:
+            cfg = Config(data_dir=td).normalized()
+            cfg.history_dir.mkdir(parents=True, exist_ok=True)
+            today = datetime.now().strftime("%Y-%m-%d")
+            entries = [
+                {"started_at": f"{today} 10:00:00", "length": 100, "typed": 90},
+                {"started_at": f"{today} 11:00:00", "length": 50, "typed": 50},
+                {"started_at": "2026-01-01 09:00:00", "length": 200, "typed": 180},
+                {"started_at": "2026-01-01 10:00:00", "length": 30},
+            ]
+            (cfg.history_dir / "index.jsonl").write_text(
+                "\n".join(json.dumps(e) for e in entries) + "\n",
+                encoding="utf-8",
+            )
+            totals = load_totals(cfg)
+            self.assertEqual(totals["days"], 2)
+            self.assertEqual(totals["total"], 350)
+            self.assertEqual(totals["today"], 140)
+
     def test_web_session_does_not_store_text(self):
         with tempfile.TemporaryDirectory() as td:
             cfg = Config(data_dir=td).normalized()

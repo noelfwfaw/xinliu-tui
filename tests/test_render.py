@@ -143,6 +143,33 @@ class RenderTests(unittest.TestCase):
         self.assertIn("web_fetch", actions)
         self.assertIn("web_clear", actions)
 
+    def test_totals_visible(self):
+        state = make_state()
+        state.history_totals = {"days": 3, "total": 1234, "today": 56}
+        text = self.render(state, width=120, height=34)
+        self.assertIn("今日", text)
+        self.assertIn("1,234", text)
+        self.assertIn("56 字", text)
+        state.history = [
+            {
+                "started_at": "2026-01-01 00:00:00",
+                "title": "历史",
+                "speed": 100.0,
+                "jijian": 2.0,
+                "machang": 1.2,
+                "chords": 3,
+                "chord_rate": 50.0,
+                "key_accuracy": 99.0,
+                "length": 10,
+            }
+        ]
+        text = self.render(state, width=120, height=38, overlay="history")
+        self.assertIn("打字 3 天", text)
+        self.assertIn("总 1,234 字", text)
+        self.assertIn("今日 56 字", text)
+        text = self.render(state, width=120, height=38, overlay="results")
+        self.assertIn("总字数 1,234", text)
+
     def test_help_screen(self):
         text = self.render(make_state(), overlay="help")
         self.assertIn("统计口径", text)

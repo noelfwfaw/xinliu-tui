@@ -16,7 +16,7 @@ from .articles import Article, ArticleLibrary, random_passage
 from .chords import ChordTracker
 from .config import Config, load_saved_window, save_layout
 from .events import KeyEvent, MouseEvent, ResizeEvent, is_printable_char
-from .history import build_record, load_index, save_session
+from .history import build_record, load_index, load_totals, save_session
 from .input.base import FakeInput, InputBackend, InputUnavailable
 from .render import build_layout
 from .screen import AnsiScreen
@@ -84,6 +84,7 @@ class App:
         self.state.library_articles = library.list() if library is not None else []
         self._rng = random.Random()
         self.web = WebFetcher()
+        self.state.history_totals = load_totals(self.cfg)
         self._quit = False
         self._saved = False
         self._last_render = 0.0
@@ -530,6 +531,7 @@ class App:
             self.state.overlay = None
         else:
             self.state.history = load_index(self.cfg)
+            self.state.history_totals = load_totals(self.cfg)
             self.state.history_offset = 0
             self.state.overlay = "history"
         self.state._dirty = True
@@ -1289,6 +1291,7 @@ class App:
         else:
             self.state.set_message("模拟模式（不写历史）")
         self._saved = True
+        self.state.history_totals = load_totals(self.cfg)
         self.state._dirty = True
 
     def _print_exit(self) -> None:

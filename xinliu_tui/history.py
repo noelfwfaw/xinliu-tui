@@ -257,6 +257,7 @@ def save_session(
         "chord_rate": record.get("chord_stats", {}).get("chord_rate"),
         "text_only": record.get("text_only"),
         "length": record.get("length"),
+        "typed": (record.get("summary") or {}).get("typed", record.get("length")),
         "time": record.get("time"),
         "daci": record.get("daci"),
         "daci_available": record.get("daci_available"),
@@ -350,6 +351,42 @@ def load_index(cfg: Config, limit: int = 30) -> list[dict]:
     for entry in rows:
         _enrich_index_entry(entry)
     return rows
+
+
+def load_totals(cfg: Config) -> dict[str, int]:
+    """Count distinct typing days, total typed characters and today's count."""
+    path = cfg.history_dir / "index.jsonl"
+    days: set[str] = set()
+    total = 0
+    today = 0
+    today_key = datetime.now().strftime("%Y-%m-%d")
+    if not path.is_file():
+        return {"days": 0, "total": 0, "today": 0}
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {"days": 0, "total": 0, "today": 0}
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        day = str(entry.get("started_at") or "")[:10]
+        if len(day) == 10:
+            days.add(day)
+        try:
+            chars = int(entry.get("typed") or entry.get("length") or 0)
+        except (TypeError, ValueError):
+            chars = 0
+        if chars < 0:
+            chars = 0
+        total += chars
+        if day == today_key:
+            today += chars
+    return {"days": len(days), "total": total, "today": today}
 
 
 def clear_history(cfg: Config) -> None:

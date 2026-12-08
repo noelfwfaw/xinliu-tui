@@ -498,14 +498,13 @@ def _footer(state: AppState, width: int, height: int) -> RenderableType:
         line1.append("直打" if state.mode == "direct" else f"码表 {state.scheme_name}", style="accent2")
         line1.append("   并击阈值 ", style="label")
         line1.append(f"{state.config.chord_gap_ms}ms", style="dim")
-        line1.append("   键位捕获 ", style="label")
-        if state.input_name == "simulated":
-            line1.append("模拟 keydown/keyup", style="dim")
-        else:
-            line1.append(
-                "原生 keydown/keyup" if state.chord_capture else "仅字符流（有限）",
-                style="dim",
-            )
+        totals = state.history_totals
+        line1.append("   今日 ", style="label")
+        line1.append(f"{int(totals.get('today', 0)):,} 字", style="value")
+        line1.append(" · 累计 ", style="label")
+        line1.append(f"{int(totals.get('total', 0)):,} 字", style="value")
+        line1.append(" · 打字 ", style="label")
+        line1.append(f"{int(totals.get('days', 0))} 天", style="dim")
         line1.append("   用时 ", style="label")
         line1.append(fmt_time(state.elapsed()), style="value")
 
@@ -545,6 +544,13 @@ def _result_panel(state: AppState, body_height: int = 30) -> Panel:
     summary = s.summary(state.now)
     text_only = state.text_only or s.text_only
     compact = body_height < 26
+    totals = state.history_totals
+    totals_line = Text(
+        f"累计打字 {int(totals.get('days', 0))} 天 · "
+        f"总字数 {int(totals.get('total', 0)):,} · "
+        f"今日 {int(totals.get('today', 0)):,} 字",
+        style="dim",
+    )
     if compact:
         t = Table.grid(expand=True, padding=(0, 2))
         t.add_column(width=10, style="label")
@@ -571,6 +577,7 @@ def _result_panel(state: AppState, body_height: int = 30) -> Panel:
                     t,
                     Text("外部输入法文本模式：并击/键位/码长/打词未采集", style="warning"),
                     grade,
+                    totals_line,
                     Text("R 重打  N 下一篇  H 历史  Esc 退出", style="dim"),
                 ),
                 title=Text("本段成绩", style="title"),
@@ -601,7 +608,7 @@ def _result_panel(state: AppState, body_height: int = 30) -> Panel:
             style="dim",
         )
         return Panel(
-            Group(t, grade, Text("R 重打  N 下一篇  H 历史  Esc 退出", style="dim")),
+            Group(t, grade, totals_line, Text("R 重打  N 下一篇  H 历史  Esc 退出", style="dim")),
             title=Text("本段成绩", style="title"),
             border_style="accent",
             box=box.ROUNDED,
@@ -720,7 +727,7 @@ def _result_panel(state: AppState, body_height: int = 30) -> Panel:
             grade_line(summary, st, segment=state.segment_index + 1, target_speed=state.config.target_speed or None),
             style="dim",
         )
-    extras: list[RenderableType] = [top, bottom, grade]
+    extras: list[RenderableType] = [top, bottom, grade, totals_line]
     wrong = s.wrong_chars(8)
     if wrong:
         wt = Text("错在: ", style="label")
@@ -1005,9 +1012,16 @@ def _history_panel(state: AppState, top: int, width: int, height: int) -> Panel:
             )
     else:
         lines.append(Text("还没有保存过成绩", style="dim"))
+    totals = state.history_totals
+    title_text = (
+        f"历史成绩 · 打字 {int(totals.get('days', 0))} 天 · "
+        f"总 {int(totals.get('total', 0)):,} 字 · "
+        f"今日 {int(totals.get('today', 0)):,} 字 · "
+        "点击重打 · 滚轮 · F3/Esc 返回"
+    )
     return Panel(
         Group(*lines),
-        title=Text("历史成绩 · 点击重打 · 滚轮 · F3/Esc 返回", style="title"),
+        title=Text(title_text, style="title"),
         border_style="accent",
         box=box.ROUNDED,
         padding=(0, 1),
