@@ -1,0 +1,149 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import os
+from pathlib import Path
+import tomllib
+
+
+APP_DIR = Path(os.environ.get("BINGJI_HOME", Path.home() / ".bingji-tui"))
+
+
+def _expand(p: str) -> str:
+    if not p:
+        return ""
+    return os.path.expanduser(os.path.expandvars(p))
+
+
+@dataclass
+class Config:
+    # 并击 / chord capture
+    chord_gap_ms: int = 60
+    chord_max_span_ms: int = 120
+    # ui
+    theme: str = "classic"
+    show_side_panel: bool = True
+    refresh_hz: int = 20
+    # text
+    articles_dir: str = ""
+    target_speed: float = 0.0
+    segment_chars: int = 320
+    # input scheme
+    scheme: str = "direct"  # direct | demo | chord
+    dict_path: str = ""
+    map_path: str = ""
+    auto_commit_lengths: list[int] = field(default_factory=lambda: [1, 3, 4])
+    max_candidates: int = 8
+    # storage
+    data_dir: str = str(APP_DIR)
+    save_history: bool = True
+    record_raw: bool = True
+    export_hyper: bool = True
+
+
+    @property
+    def history_dir(self) -> Path:
+        return Path(_expand(self.data_dir)) / "history"
+
+    @property
+    def replay_dir(self) -> Path:
+        return self.history_dir / "replays"
+
+    @property
+    def session_dir(self) -> Path:
+        return self.history_dir / "sessions"
+
+    @property
+    def config_path(self) -> Path:
+        return Path(_expand(self.data_dir)) / "config.toml"
+
+    def normalized(self) -> "Config":
+        self.dict_path = _expand(self.dict_path)
+        self.map_path = _expand(self.map_path)
+        self.articles_dir = _expand(self.articles_dir)
+        self.data_dir = _expand(self.data_dir)
+        self.chord_gap_ms = max(10, min(300, int(self.chord_gap_ms)))
+        self.chord_max_span_ms = max(
+            self.chord_gap_ms, min(600, int(self.chord_max_span_ms))
+        )
+        self.refresh_hz = max(5, min(60, int(self.refresh_hz)))
+        self.max_candidates = max(3, min(12, int(self.max_candidates)))
+        self.auto_commit_lengths = sorted(
+            {int(x) for x in self.auto_commit_lengths if int(x) > 0}
+        )
+        return self
+
+    def to_toml(self) -> str:
+        def q(value: str) -> str:
+            return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+        lines: list[str] = [
+            "# 并击跟打器配置",
+            "[typing]",
+            f"chord_gap_ms = {self.chord_gap_ms}",
+            f"chord_max_span_ms = {self.chord_max_span_ms}",
+            f"segment_chars = {self.segment_chars}",
+            f"target_speed = {self.target_speed}",
+            f"articles_dir = {q(self.articles_dir)}",
+            "",
+            "[ui]",
+            f"theme = {q(self.theme)}",
+            f"show_side_panel = {str(self.show_side_panel).lower()}",
+            f"refresh_hz = {self.refresh_hz}",
+            "",
+            "[scheme]",
+            f"mode = {q(self.scheme)}",
+            f"dict = {q(self.dict_path)}",
+            f"map = {q(self.map_path)}",
+            "auto_commit_lengths = [" + ", ".join(map(str, self.auto_commit_lengths)) + "]",
+            f"max_candidates = {self.max_candidates}",
+            "",
+            "[storage]",
+            f"data_dir = {q(self.data_dir)}",
+            f"save_history = {str(self.save_history).lower()}",
+            f"record_raw = {str(self.record_raw).lower()}",
+            f"export_hyper = {str(self.export_hyper).lower()}",
+        ]
+        return "\n".join(lines) + "\n"
+
+    def save(self, path: str | os.PathLike[str] | None = None) -> Path:
+        p = Path(path) if path else self.config_path
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(self.to_toml(), encoding="utf-8")
+        return p
+
+
+def load_config(path: str | os.PathLike[str] | None = None) -> Config:
+    cfg = Config()
+    p = Path(path) if path else cfg.config_path
+    if not p.is_file():
+        return cfg.normalized()
+    try:
+        raw = tomllib.loads(p.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return cfg.normalized()
+    typing = raw.get("typing", {})
+    ui = raw.get("ui", {})
+    scheme = raw.get("scheme", {})
+    storage = raw.get("storage", {})
+    cfg.chord_gap_ms = int(typing.get("chord_gap_ms", cfg.chord_gap_ms))
+    cfg.chord_max_span_ms = int(typing.get("chord_max_span_ms", cfg.chord_max_span_ms))
+    cfg.segment_chars = int(typing.get("segment_chars", cfg.segment_chars))
+    cfg.target_speed = float(typing.get("target_speed", cfg.target_speed))
+    cfg.articles_dir = str(typing.get("articles_dir", cfg.articles_dir))
+    cfg.theme = str(ui.get("theme", cfg.theme))
+    cfg.show_side_panel = bool(ui.get("show_side_panel", cfg.show_side_panel))
+    cfg.refresh_hz = int(ui.get("refresh_hz", cfg.refresh_hz))
+    cfg.scheme = str(scheme.get("mode", cfg.scheme))
+    cfg.dict_path = str(scheme.get("dict", cfg.dict_path))
+    cfg.map_path = str(scheme.get("map", cfg.map_path))
+    if "auto_commit_lengths" in scheme:
+        cfg.auto_commit_lengths = [
+            int(x) for x in scheme.get("auto_commit_lengths", cfg.auto_commit_lengths)
+        ]
+    cfg.max_candidates = int(scheme.get("max_candidates", cfg.max_candidates))
+    cfg.data_dir = str(storage.get("data_dir", cfg.data_dir))
+    cfg.save_history = bool(storage.get("save_history", cfg.save_history))
+    cfg.record_raw = bool(storage.get("record_raw", cfg.record_raw))
+    cfg.export_hyper = bool(storage.get("export_hyper", cfg.export_hyper))
+    return cfg.normalized()

@@ -1,0 +1,88 @@
+from __future__ import annotations
+
+import io
+import unittest
+
+from rich.console import Console
+
+from bingji_tui.articles import Article
+from bingji_tui.chords import ChordStats, ChordTracker
+from bingji_tui.config import Config
+from bingji_tui.events import KeyEvent
+from bingji_tui.render import build_layout
+from bingji_tui.state import AppState
+from bingji_tui.themes import get_palette, rich_theme
+from bingji_tui.typing import TypingSession
+
+
+def make_state() -> AppState:
+    cfg = Config().normalized()
+    article = Article(title="渲染测试", text="abc def")
+    session = TypingSession("abc def")
+    tracker = ChordTracker(60, 120)
+    for i, ch in enumerate("ab"):
+        session.note_key(ch, 1.0 + i * 0.2)
+        session.type_char(ch, 1.05 + i * 0.2)
+    for i, ch in enumerate("ab"):
+        tracker.feed(KeyEvent(i * 2 + 1, 1.0 + i * 0.2, True, 0, 0, ch, ch))
+        tracker.feed(KeyEvent(i * 2 + 2, 1.3 + i * 0.2, False, 0, 0, ch, ch))
+    st = ChordStats.compute(tracker.completed, session.key_times, 2, 60, 120)
+    return AppState(
+        article=article,
+        segment="abc def",
+        segment_index=0,
+        segment_total=1,
+        session=session,
+        tracker=tracker,
+        config=cfg,
+        palette=get_palette(cfg.theme),
+        stats=st,
+        now=2.0,
+    )
+
+
+class RenderTests(unittest.TestCase):
+    def render(self, state, width=110, height=34, overlay=None):
+        state.overlay = overlay
+        buf = io.StringIO()
+        c = Console(
+            file=buf,
+            width=width,
+            height=height,
+            theme=rich_theme(state.palette),
+            color_system=None,
+            legacy_windows=False,
+        )
+        c.print(build_layout(state, width, height))
+        return buf.getvalue()
+
+    def test_main_screen(self):
+        text = self.render(make_state())
+        self.assertIn("速度", text)
+        self.assertIn("并击", text)
+        self.assertIn("跟打", text)
+        self.assertIn("输入", text)
+
+    def test_results_screen(self):
+        text = self.render(make_state(), height=38, overlay="results")
+        self.assertIn("本段成绩", text)
+        self.assertIn("并击数据", text)
+        self.assertIn("一击 / 二击", text)
+
+    def test_results_compact(self):
+        text = self.render(make_state(), width=72, height=28, overlay="results")
+        self.assertIn("本段成绩", text)
+        self.assertIn("并击率", text)
+
+    def test_help_screen(self):
+        text = self.render(make_state(), overlay="help")
+        self.assertIn("统计口径", text)
+
+    def test_narrow(self):
+        text = self.render(make_state(), width=72, height=28)
+        self.assertIn("速度", text)
+        self.assertIn("并击", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

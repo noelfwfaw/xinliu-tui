@@ -1,0 +1,135 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import time
+
+from .articles import Article
+from .chords import ChordStats, ChordTracker, Stroke
+from .config import Config
+from .events import KeyEvent
+from .schemes.engine import CodeInputEngine, EngineResult
+from .themes import Palette
+from .typing import TypingSession
+
+
+@dataclass
+class AppState:
+    article: Article
+    segment: str
+    segment_index: int
+    segment_total: int
+    session: TypingSession
+    tracker: ChordTracker
+    config: Config
+    palette: Palette
+    mode: str = "direct"
+    scheme_name: str = "direct"
+    engine: CodeInputEngine | None = None
+    now: float = 0.0
+    started_wall: float = field(default_factory=time.time)
+    started_perf: float = field(default_factory=time.perf_counter)
+    paused: bool = False
+    pause_started: float | None = None
+    pause_total: float = 0.0
+    finished: bool = False
+    overlay: str | None = None
+    message: str = ""
+    message_until: float = 0.0
+    last_engine: EngineResult | None = None
+    last_stroke: Stroke | None = None
+    stats: ChordStats = field(default_factory=ChordStats)
+    speed_series: list[float] = field(default_factory=list)
+    jijian_series: list[float] = field(default_factory=list)
+    keyacc_series: list[float] = field(default_factory=list)
+    history: list[dict] = field(default_factory=list)
+    raw_events: list[KeyEvent] = field(default_factory=list)
+    input_name: str = "windows"
+    saved_paths: dict = field(default_factory=dict)
+    result_record: dict | None = None
+    _sample_index: int = 0
+    _dirty: bool = True
+
+    @property
+    def chord_capture(self) -> bool:
+        return self.input_name in ("windows", "simulated")
+
+    def elapsed(self) -> float:
+        if self.session.first_key_t is not None:
+            end = self.session.finished_at if self.session.finished_at else self.now
+            live = max(0.0, end - self.session.first_key_t - self.pause_total)
+            if self.paused and self.pause_started:
+                live -= max(0.0, self.now - self.pause_started)
+            return max(0.0, live)
+        return 0.0
+
+    def total_elapsed(self) -> float:
+        end = self.now if not self.paused else (self.pause_started or self.now)
+        return max(0.0, end - self.started_perf - self.pause_total)
+
+    def speed(self) -> float:
+        sec = self.elapsed()
+        return self.session.correct_chars / sec * 60.0 if sec > 0 else 0.0
+
+    def jijian(self) -> float:
+        sec = self.elapsed()
+        return self.session.key_presses / sec if sec > 0 else 0.0
+
+    def set_message(self, text: str, seconds: float = 3.0) -> None:
+        self.message = text
+        self.message_until = time.monotonic() + seconds
+        self._dirty = True
+
+    def message_text(self) -> str:
+        if self.message and time.monotonic() <= self.message_until:
+            return self.message
+        return ""
+
+    def refresh_stats(self) -> None:
+        self.stats = ChordStats.compute(
+            self.tracker.completed,
+            self.session.key_times,
+            max(1, len(self.session.typed)),
+            self.config.chord_gap_ms,
+            self.config.chord_max_span_ms,
+        )
+        self._dirty = True
+
+    def tick(self, now: float) -> None:
+        self.now = now
+        # One point per second of active typing.
+        if self.session.first_key_t is not None and not self.paused:
+            idx = int(max(0.0, now - self.session.first_key_t))
+            if idx > self._sample_index:
+                self._sample_index = idx
+                self.speed_series.append(self.speed())
+                self.jijian_series.append(self.jijian())
+                self.keyacc_series.append(self.session.key_accuracy())
+                if len(self.speed_series) > 600:
+                    del self.speed_series[:100]
+                    del self.jijian_series[:100]
+                    del self.keyacc_series[:100]
+                self._dirty = True
+
+    def reset_run(self, segment: str, index: int) -> None:
+        self.segment = segment
+        self.segment_index = index
+        self.session = TypingSession(target=segment)
+        self.tracker.reset()
+        self.stats = ChordStats()
+        self.last_engine = None
+        self.last_stroke = None
+        self.raw_events.clear()
+        self.speed_series.clear()
+        self.jijian_series.clear()
+        self.keyacc_series.clear()
+        self.finished = False
+        self.overlay = None
+        self.saved_paths = {}
+        self.result_record = None
+        self.paused = False
+        self.pause_started = None
+        self.pause_total = 0.0
+        self._sample_index = 0
+        self._dirty = True
+        if self.engine:
+            self.engine.reset()

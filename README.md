@@ -1,0 +1,209 @@
+# 并击跟打器 · BingJi TUI
+
+一个运行在终端里的中文跟打器，重点不是"再做一个打字测试"，而是把**并击（和弦击键）**的原始数据完整记录下来：每一次按键的按下/抬起、每一击包含哪些键、按键跨度、按住时间、左右手分布、指法分布、键数直方图、峰值击键和节奏波动。
+
+- 纯终端 UI，无 Qt、无浏览器、无 Electron
+- Windows 下直接读取控制台的 **keydown / keyup**，不是靠字符流猜并击
+- 会话同时保存为可读 JSON、JSONL 回放、以及一个 **Hyper 风格兼容的 pickle 历史文件**
+- 可选读取本机已有的速录宝格式词库/键位表，在 TUI 内实现码表跟打
+- 所有文章、词库都可以完全放在本地；程序不联网
+
+> 本项目是独立实现。仓库不包含任何第三方跟打器/输入法的代码、词库、键位表或素材。详见 [THIRD_PARTY.md](THIRD_PARTY.md)。
+
+![运行界面](docs/screenshot.svg)
+
+[成绩页快照](docs/screenshot-result.svg)
+
+## 特性
+
+| 模块 | 内容 |
+| --- | --- |
+| 跟打区 | 大字提示、当前字高亮、已打对/打错着色、自动滚动、进度条 |
+| 输入区 | 独立显示当前行输入、光标、错误字符；码表模式显示编码缓冲与候选 |
+| 指标条 | 速度、击键、键准、码长、连击、并击、并击率、均击、峰击、键数 |
+| 并击侧栏 | 最近一击的键位、跨度、按住时间、左右手、码/上屏；一键~五键分布；速度/击键 sparkline；键法比例 |
+| 码表模式 | `码表 = 编码 候选...` + `键位 = 和弦=码元`；左右手和弦分别译码后拼接；按码长自动上屏或空格提交，数字选候选 |
+| 成绩页 | 本段成绩 + 并击遥测 + 分布 + 错字/慢字 + 可复制的成绩行 |
+| 历史 | `F3` 查看最近成绩；JSON/JSONL/pickle 三种落盘形式 |
+| 无交互模式 | `--simulate` 生成文本/SVG 快照，便于截图、回归测试和演示 |
+
+## 安装
+
+需要 Python 3.11+。
+
+```bash
+git clone <your-repo-url> bingji-tui
+cd bingji-tui
+python -m pip install -e .
+```
+
+或者不安装，直接从仓库运行：
+
+```bash
+python -m bingji_tui
+```
+
+唯一的运行时依赖是 [Rich](https://github.com/Textualize/rich)。
+
+## 快速开始
+
+```bash
+# 随机一篇内置文章，直打模式
+bingji
+
+# 内置并击演示（12 个两键/三键和弦，一码上屏）
+bingji --mode demo
+
+# 指定文章文件
+bingji --article articles/我的文章.txt
+
+# 使用本机速录宝目录里的空明码词库 + 键位（只读，不复制）
+bingji --sulubao "D:\path\to\速录宝平台3.2.8_并击集合"
+
+# 查看历史 / 文章 / 环境
+bingji --history
+bingji --list
+bingji --check
+
+# 生成无交互快照
+bingji --simulate chord --mode demo --snapshot snapshots/demo.txt --svg snapshots/demo.svg
+```
+
+默认配置位于 `~/.bingji-tui/config.toml`；首次使用可以先生成一份：
+
+```bash
+bingji --init-config
+```
+
+## 键位
+
+| 按键 | 作用 |
+| --- | --- |
+| `Esc` | 退出；结果页/帮助页先返回 |
+| `F1` | 帮助与统计口径 |
+| `F2` | 下一段 / 换文 |
+| `F3` | 历史成绩 |
+| `Tab` | 重打本段 |
+| `Ctrl+R` | 重打本段 |
+| `Ctrl+P` | 暂停 / 继续 |
+| `Ctrl+S` | 保存本次成绩 |
+| `Ctrl+Q` / `Ctrl+C` | 退出 |
+| `Space` | 码表模式：提交当前候选 |
+| `1`–`9` | 码表模式：选择候选 |
+| `Backspace` | 删字；码表模式先删编码 |
+
+## 并击数据口径
+
+完整定义和字段示例见 [docs/METRICS.md](docs/METRICS.md)。核心概念：
+
+- **击（stroke）**：从第一颗键按下到最后一颗键抬起的键组。
+- **并击（chord）**：同一击内 ≥ 2 个键，且首末按键跨度不超过阈值（默认 60ms，可调）。
+- **并击率**：并击击数 / 总击数。
+- **均击**：键数 / 击数。
+- **跨度**：同一击内首键按下到末键按下的时间差。
+- **按住**：首键按下到最后一颗键抬起。
+- **双手并击率**：同时包含左手键和右手键的并击 / 并击数。
+- **峰击**：任意 1 秒窗口内的最大按键数。
+- **连击**：连续输入正确的字数（不是"同时按键"；同时按键看并击）。
+- **键准**：正确输入事件 / 全部输入事件。
+- **码长**：按键数 / 已输入字数。
+- **当量击键 / 当量码长 / 节奏 CV**：按相邻按键时间间隔计算的补充指标，便于跨输入法比较。
+
+这些指标会同时写入：
+
+```text
+~/.bingji-tui/history/
+├─ index.jsonl                 # 每次成绩一行，供 F3 和 --history 读取
+├─ sessions/<时间>-<标题>.json  # 完整成绩 + 并击汇总 + 错误/慢字
+├─ replays/<时间>-<标题>.jsonl  # 逐条 keydown/keyup 原始事件
+└─ hyper_compatible.db         # pickle；字段兼容 Hyper 风格本地历史，另含 chords/chord_stats
+```
+
+`hyper_compatible.db` 的键是 `YYYY-MM-DD HH:MM:SS`，值包含 `speed / jijian / machang / jianzhun / jianshu / huigai / tuige / wrong / max_combo / key_press_count / finger_press_counts / pace_timeline / equivalent_*` 等常见字段，以及本项目扩展的 `sticky`（并击数）、`chords`、`strokes`、`chord_stats`。
+
+> 注意：pickle 只适合读取你自己生成的文件；不要加载来源不明的 pickle。
+
+## 速录宝 / 空明码兼容
+
+`--sulubao ROOT` 会在 `ROOT/dict/**/MasterDit.shp` 中优先选择空明码词库，并从 `ROOT/zf/*键位*.txt` 读取键位。程序只读，不会修改或复制这些文件。
+
+也可以手动指定：
+
+```bash
+bingji --mode chord \
+  --dict "D:\...\dict\空明码宏版\MasterDit.shp" \
+  --map  "D:\...\zf\空明码键位.txt" \
+  --auto-commit 1,3,4
+```
+
+格式说明见 [docs/SCHEME_FORMAT.md](docs/SCHEME_FORMAT.md)。当前码表引擎刻意保持小而可预测：
+
+- 支持左右手和弦分别译码、整组和弦优先匹配、`{BACKSPACE}`/`{ENTER}` 等少量命令
+- 支持按码长自动上屏、空格提交首位、数字选候选、Backspace 删码
+- **不实现**选重调频、长编码连打、简繁转换、联想、候选翻页等完整输入法功能
+
+## 配置
+
+```toml
+[typing]
+chord_gap_ms = 60
+chord_max_span_ms = 120
+segment_chars = 320
+target_speed = 0
+
+[ui]
+theme = "classic"        # classic / amber / green / pink / paper
+show_side_panel = true
+refresh_hz = 20
+
+[scheme]
+mode = "direct"          # direct / demo / chord
+dict = ""
+map = ""
+auto_commit_lengths = [1, 3, 4]
+max_candidates = 8
+
+[storage]
+data_dir = "C:\\Users\\<you>\\.bingji-tui"
+save_history = true
+record_raw = true
+export_hyper = true
+```
+
+命令行参数会覆盖配置文件。
+
+## 平台与限制
+
+- **Windows**：使用 `ReadConsoleInputW`，同时获得 keydown 和 keyup，才能测量真实重叠并击。
+- **Linux/macOS**：终端字符流没有 keyup；回退后端仍可跟打和计时，但并击重叠数据会标为"有限"。
+- 汉字输入依赖终端/输入法的提交行为；某些终端在 raw 模式下不会把输入法组合过程暴露给程序。码表模式不依赖系统输入法，适合并击练习。
+- `--simulate` 不写真实历史，只用于截图和测试。
+- 不对任何第三方词库/键位表的正确性、合法性或可用性做保证。
+
+## 开发
+
+```bash
+python -m unittest discover -s tests -v
+python -m bingji_tui --check
+python -m bingji_tui --simulate chord --mode demo --snapshot snapshots/demo.txt --svg snapshots/demo.svg
+```
+
+代码结构：
+
+```text
+bingji_tui/
+├─ input/          # Windows 原生控制台输入 + 非 Windows 回退
+├─ schemes/        # 码表、键位、码表输入引擎（含原创 demo）
+├─ chords.py       # 击/并击分段与统计
+├─ typing.py       # 跟打比对、回改、连击、错字
+├─ render.py       # Rich 布局
+├─ history.py      # JSON / JSONL / Hyper 兼容 pickle
+├─ app.py          # 事件循环
+└─ cli.py          # 命令行
+```
+
+欢迎提交 issue / PR，但请遵守：**不要提交第三方词库、键位表、文章、图片或反编译代码**。可复现的问题请用 `--simulate` 或最小合成事件描述。
+
+## License
+
+MIT。见 [LICENSE](LICENSE)。

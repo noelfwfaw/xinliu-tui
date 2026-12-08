@@ -1,0 +1,462 @@
+"""Command line entry point."""
+
+from __future__ import annotations
+
+import argparse
+import io
+from pathlib import Path
+import sys
+import time
+
+from rich.console import Console
+from rich.table import Table
+
+from . import __app_name__, __version__
+from .app import App, make_demo_chord_events, make_sim_events_for_text
+from .articles import ArticleLibrary, discover_dirs, load_text_file
+from .config import Config, load_config
+from .history import load_index
+from .input import open_input
+from .input.base import FakeInput, InputUnavailable
+from .render import build_layout
+from .schemes import find_sulubao_scheme, load_engine
+from .state import AppState
+from .themes import PALETTES, get_palette, rich_theme
+from .typing import TypingSession
+from .chords import ChordTracker
+
+
+def _console(cfg: Config) -> Console:
+    return Console(
+        theme=rich_theme(get_palette(cfg.theme)),
+        highlight=False,
+        soft_wrap=False,
+    )
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="bingji",
+        description="并击跟打器 / BingJi TUI — a follow-typing trainer with chord telemetry",
+    )
+    p.add_argument("--version", action="version", version=f"bingji-tui {__version__}")
+    p.add_argument("--config", metavar="PATH", help="配置文件路径")
+    p.add_argument("--init-config", action="store_true", help="写入默认配置并退出")
+    p.add_argument("--article", metavar="NAME|PATH", help="文章标题、ID 或 txt 路径")
+    p.add_argument("--articles", action="append", default=[], metavar="DIR", help="额外文章目录，可重复")
+    p.add_argument("--random", action="store_true", help="随机选择内置文章")
+    p.add_argument("--mode", choices=["direct", "demo", "chord"], default=None, help="输入模式")
+    p.add_argument("--demo", action="store_true", help="等价于 --mode demo --article 并击演示")
+    p.add_argument("--sulubao", metavar="ROOT", help="读取本机速录宝目录中的词库和键位（不复制文件）")
+    p.add_argument("--dict", dest="dict_path", metavar="PATH", help="码表文件（code word...）")
+    p.add_argument("--map", dest="map_path", metavar="PATH", help="并击键位文件（chord=code）")
+    p.add_argument("--auto-commit", metavar="LIST", help="自动上屏码长，例如 1,3,4")
+    p.add_argument("--max-candidates", type=int, help="候选显示数量")
+    p.add_argument("--theme", choices=sorted(PALETTES), help="配色")
+    p.add_argument("--gap", type=int, help="并击合并阈值（毫秒）")
+    p.add_argument("--max-span", type=int, help="并击允许的最大按下跨度（毫秒）")
+    p.add_argument("--segment-chars", type=int, help="每段最大字数")
+    p.add_argument("--target-speed", type=float, help="目标速度（字/分），用于成绩行")
+    p.add_argument("--data-dir", metavar="DIR", help="历史与配置目录")
+    p.add_argument("--no-save", action="store_true", help="不写入历史")
+    p.add_argument("--no-raw", action="store_true", help="不写原始按键回放")
+    p.add_argument("--list", action="store_true", help="列出文章")
+    p.add_argument("--history", action="store_true", help="列出历史成绩")
+    p.add_argument("--clear-history", action="store_true", help="清空本程序的历史")
+    p.add_argument("--simulate", nargs="?", const="auto", choices=["auto", "direct", "chord"], help="无交互生成快照")
+    p.add_argument("--snapshot", metavar="PATH", help="快照输出前缀（配合 --simulate）")
+    p.add_argument("--svg", metavar="PATH", help="输出 SVG 快照（配合 --simulate）")
+    p.add_argument("--width", type=int, default=120, help="快照宽度")
+    p.add_argument("--height", type=int, default=38, help="快照高度")
+    p.add_argument("--check", action="store_true", help="检查运行环境")
+    return p
+
+
+def _apply_args(cfg: Config, args: argparse.Namespace) -> Config:
+    if args.theme:
+        cfg.theme = args.theme
+    if args.gap:
+        cfg.chord_gap_ms = args.gap
+    if args.max_span:
+        cfg.chord_max_span_ms = args.max_span
+    if args.segment_chars:
+        cfg.segment_chars = args.segment_chars
+    if args.target_speed is not None:
+        cfg.target_speed = args.target_speed
+    if args.data_dir:
+        cfg.data_dir = args.data_dir
+    if args.no_save:
+        cfg.save_history = False
+    if args.no_raw:
+        cfg.record_raw = False
+    if args.dict_path:
+        cfg.dict_path = args.dict_path
+    if args.map_path:
+        cfg.map_path = args.map_path
+    if args.auto_commit:
+        cfg.auto_commit_lengths = [
+            int(x) for x in args.auto_commit.replace(" ", ",").split(",") if x.strip()
+        ]
+    if args.max_candidates:
+        cfg.max_candidates = args.max_candidates
+    return cfg.normalized()
+
+
+def _load_article(args: argparse.Namespace, cfg: Config, console: Console):
+    dirs = discover_dirs([cfg.articles_dir, *args.articles])
+    library = ArticleLibrary(dirs)
+    article = None
+    if args.article:
+        p = Path(args.article)
+        if p.is_file():
+            article = load_text_file(p)
+            if not library.get(article.title):
+                library.articles.append(article)
+        else:
+            article = library.get(args.article)
+            if article is None:
+                console.print(f"[red]找不到文章：{args.article}[/red]")
+                return library, None
+    elif args.mode == "demo":
+        article = library.get("并击演示") or library.get("demo")
+    if article is None:
+        article = library.pick()
+    return library, article
+
+
+def _load_engine(args: argparse.Namespace, cfg: Config, console: Console):
+    mode = args.mode or cfg.scheme or "direct"
+    if not args.mode and (args.sulubao or args.dict_path or args.map_path) and mode == "direct":
+        mode = "chord"
+    if mode == "direct":
+        return None, "direct", "direct"
+    dict_path, map_path = cfg.dict_path, cfg.map_path
+    if args.sulubao:
+        found = find_sulubao_scheme(args.sulubao)
+        if not found:
+            console.print("[red]没有在该目录找到 MasterDit.shp / 键位文件[/red]")
+            return None, mode, mode
+        dict_path, map_path = found
+    if not dict_path or not map_path:
+        if mode != "demo":
+            console.print("[red]码表模式需要 --dict 和 --map（或 --sulubao）[/red]")
+            return None, mode, mode
+    if mode == "demo":
+        from .schemes import demo_paths
+
+        d = demo_paths()
+        dict_path, map_path = d.dict_path, d.map_path
+        cfg.auto_commit_lengths = [1]
+        scheme_name = "demo"
+    else:
+        scheme_name = Path(dict_path).parent.name or "chord"
+    console.print(f"[dim]加载码表 {dict_path} …[/dim]")
+    try:
+        engine = load_engine(
+            dict_path,
+            map_path,
+            cfg.auto_commit_lengths,
+            cfg.max_candidates,
+        )
+    except Exception as exc:  # noqa: BLE001 - show a usable message
+        console.print(f"[red]加载码表失败：{exc}[/red]")
+        return None, mode, scheme_name
+    console.print(
+        f"[dim]码表 {len(engine.table)} 条，键位 {len(engine.chord_map)} 条"
+        f"（编码 {dict_path}）[/dim]"
+    )
+    return engine, "chord", scheme_name
+
+
+def _print_articles(library: ArticleLibrary, console: Console) -> None:
+    table = Table(title="文章", box=None, padding=(0, 1))
+    table.add_column("ID", style="dim")
+    table.add_column("标题", style="accent2")
+    table.add_column("字数", justify="right")
+    table.add_column("分类", style="dim")
+    for a in library.list():
+        table.add_row(a.article_id or "-", a.title, str(a.length), a.category)
+    console.print(table)
+
+
+def _print_history(cfg: Config, console: Console) -> None:
+    rows = load_index(cfg, 50)
+    table = Table(title="历史成绩", box=None, padding=(0, 1))
+    table.add_column("时间", style="dim")
+    table.add_column("文章", style="accent2")
+    table.add_column("速度", justify="right")
+    table.add_column("击键", justify="right")
+    table.add_column("并击", justify="right")
+    table.add_column("并击率", justify="right")
+    table.add_column("键准", justify="right")
+    for r in rows:
+        table.add_row(
+            str(r.get("started_at", ""))[:19],
+            str(r.get("title", ""))[:30],
+            f"{float(r.get('speed') or 0):.2f}",
+            f"{float(r.get('jijian') or 0):.2f}",
+            str(r.get("chords", "—")),
+            f"{float(r.get('chord_rate') or 0):.1f}%",
+            f"{float(r.get('key_accuracy') or 0):.1f}%",
+        )
+    if not rows:
+        console.print("[dim]还没有历史成绩。[/dim]")
+        return
+    console.print(table)
+
+
+def _make_state(
+    cfg: Config,
+    article,
+    engine,
+    mode: str,
+    scheme_name: str,
+    width: int,
+    height: int,
+) -> AppState:
+    segs = article.segments(cfg.segment_chars)
+    segment = segs[0] if segs else ""
+    return AppState(
+        article=article,
+        segment=segment,
+        segment_index=0,
+        segment_total=len(segs) or 1,
+        session=TypingSession(target=segment),
+        tracker=ChordTracker(cfg.chord_gap_ms, cfg.chord_max_span_ms),
+        config=cfg,
+        palette=get_palette(cfg.theme),
+        mode=mode,
+        scheme_name=scheme_name,
+        engine=engine,
+        input_name="fake",
+    )
+
+
+def _simulate(
+    cfg: Config,
+    article,
+    engine,
+    mode: str,
+    scheme_name: str,
+    args: argparse.Namespace,
+    console: Console,
+) -> int:
+    cfg.save_history = False  # snapshots must never pollute real history
+    width = max(60, args.width)
+    height = max(20, args.height)
+    state = _make_state(cfg, article, engine, mode, scheme_name, width, height)
+    app = App(
+        console,
+        cfg,
+        article,
+        state.segment,
+        state.segment_index,
+        state.segment_total,
+        engine=engine,
+        mode=mode,
+        scheme_name=scheme_name,
+        backend=FakeInput((width, height)),
+    )
+    state = app.state
+    start = time.perf_counter()
+    state.started_perf = start
+    if mode == "chord" and engine is not None:
+        events = make_demo_chord_events(engine, state.segment, start)
+    else:
+        events = make_sim_events_for_text(state.segment, start)
+    # Feed roughly 60% of the events, snapshot a running frame, then finish.
+    cut = int(len(events) * 0.6)
+    for ev in events[:cut]:
+        state.now = ev.t
+        app.handle(ev, ev.t)
+    state.now = max(ev.t for ev in events) if events else start
+    state.tick(state.now)
+    running_paths = _write_snapshots(
+        state, args, width, height, suffix="running", console=console
+    )
+    for ev in events[cut:]:
+        state.now = ev.t
+        app.handle(ev, ev.t)
+    state.now = max(ev.t for ev in events) if events else start
+    state.tick(state.now)
+    # Keep the result in memory only; do not write a simulation to history.
+    app.state.now = state.now
+    state.overlay = "results"
+    result_paths = _write_snapshots(
+        state, args, width, height, suffix="result", console=console
+    )
+    s = state.session.summary(state.now)
+    st = state.stats
+    console.print(
+        f"[bold]速度 {s['speed']:.2f} 字/分  击键 {s['jijian']:.2f}  "
+        f"码长 {s['machang']:.2f}  键准 {s['key_accuracy']:.2f}%[/bold]"
+    )
+    console.print(
+        f"[dim]并击 {st.chords} 次（{st.chord_rate:.1f}%），"
+        f"均击 {st.avg_keys_per_stroke:.2f} 键/击，"
+        f"最大 {st.max_chord_keys} 键，跨度中位 {st.span_p50_ms:.1f}ms[/dim]"
+    )
+    for p in running_paths + result_paths:
+        console.print(f"[dim]快照: {p}[/dim]")
+    return 0
+
+
+def _write_snapshots(
+    state: AppState,
+    args: argparse.Namespace,
+    width: int,
+    height: int,
+    suffix: str,
+    console: Console,
+) -> list[str]:
+    paths: list[str] = []
+    palette = get_palette(state.config.theme)
+    if args.snapshot:
+        path = Path(args.snapshot)
+        if suffix:
+            path = path.with_name(f"{path.stem}.{suffix}{path.suffix or '.txt'}")
+        buf = io.StringIO()
+        c = Console(
+            file=buf,
+            width=width,
+            height=height,
+            theme=rich_theme(palette),
+            color_system=None,
+            force_terminal=False,
+            legacy_windows=False,
+            highlight=False,
+        )
+        c.print(build_layout(state, width, height))
+        text = buf.getvalue()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        paths.append(str(path))
+    if args.svg:
+        path = Path(args.svg)
+        if suffix:
+            path = path.with_name(f"{path.stem}.{suffix}{path.suffix or '.svg'}")
+        c = Console(
+            record=True,
+            width=width,
+            height=height,
+            theme=rich_theme(palette),
+            force_terminal=True,
+        )
+        c.print(build_layout(state, width, height))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        c.save_svg(str(path), title=f"{__app_name__} {__version__}")
+        paths.append(str(path))
+    return paths
+
+
+def _check(cfg: Config, console: Console) -> int:
+    console.print(f"[bold]{__app_name__} {__version__}[/bold]")
+    console.print(f"Python: {sys.version.split()[0]}")
+    console.print(f"Platform: {sys.platform}")
+    console.print(f"Config: {cfg.config_path}")
+    console.print(f"History: {cfg.history_dir}")
+    try:
+        backend = open_input()
+        size = backend.size()
+        backend.close()
+        console.print(f"Input backend: {backend.__class__.__name__} {size}")
+        if getattr(backend, "synthetic", False):
+            console.print("[yellow]当前后端没有 key-up，并击重叠数据将受限。[/yellow]")
+        else:
+            console.print("[green]原生 keydown/keyup 可用。[/green]")
+    except InputUnavailable as exc:
+        console.print(f"[red]输入不可用：{exc}[/red]")
+    console.print(f"文章目录: {[str(p) for p in discover_dirs([cfg.articles_dir])]}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _build_parser().parse_args(argv)
+    if args.demo:
+        args.mode = "demo"
+        if not args.article:
+            args.article = "并击演示"
+    cfg = _apply_args(load_config(args.config), args)
+    console = _console(cfg)
+
+    if args.init_config:
+        p = cfg.save(args.config)
+        console.print(f"[green]已写入配置：{p}[/green]")
+        return 0
+    if args.check:
+        return _check(cfg, console)
+    if args.clear_history:
+        from .history import clear_history
+
+        clear_history(cfg)
+        console.print("[yellow]已清空本程序的历史记录。[/yellow]")
+        return 0
+
+    library, article = _load_article(args, cfg, console)
+    if article is None:
+        return 2
+    if args.list:
+        _print_articles(library, console)
+        return 0
+    if args.history:
+        _print_history(cfg, console)
+        return 0
+
+    engine, mode, scheme_name = _load_engine(args, cfg, console)
+    if mode != "direct" and engine is None:
+        return 2
+
+    if args.simulate:
+        if args.simulate in ("direct", "chord"):
+            mode = args.simulate
+            if mode == "chord":
+                from .schemes import demo_paths
+
+                d = demo_paths()
+                engine = load_engine(d.dict_path, d.map_path, [1], cfg.max_candidates)
+                scheme_name = "demo"
+                article = library.get("并击演示") or article
+            else:
+                engine = None
+                scheme_name = "direct"
+        return _simulate(cfg, article, engine, mode, scheme_name, args, console)
+
+    try:
+        backend = open_input()
+        backend.start()
+    except (InputUnavailable, OSError) as exc:
+        console.print(f"[red]无法打开交互输入：{exc}[/red]")
+        console.print("[dim]请在 Windows Terminal / 控制台中运行，或使用 --simulate 生成快照。[/dim]")
+        return 2
+    segs = article.segments(cfg.segment_chars)
+    segment = segs[0] if segs else ""
+    app = App(
+        console,
+        cfg,
+        article,
+        segment,
+        0,
+        len(segs) or 1,
+        engine=engine,
+        mode=mode,
+        scheme_name=scheme_name,
+        backend=backend,
+        library=library,
+    )
+    app.state.now = time.perf_counter()
+    app.state.started_perf = app.state.now
+    app.state.started_wall = time.time()
+    try:
+        app.run()
+    except KeyboardInterrupt:
+        app.close()
+        app.save(auto=True)
+        return 130
+    except InputUnavailable as exc:
+        console.print(f"[red]输入中断：{exc}[/red]")
+        return 2
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

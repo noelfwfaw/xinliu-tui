@@ -1,0 +1,9 @@
+include LICENSE
+include README.md
+include THIRD_PARTY.md
+include CONTRIBUTING.md
+include requirements.txt
+recursive-include docs *.md *.svg
+recursive-include articles *.md
+recursive-include tests *.py
+recursive-include bingji_tui/schemes/demo *.txt

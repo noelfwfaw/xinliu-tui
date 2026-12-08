@@ -1,0 +1,12 @@
+as=A
+sd=S
+df=D
+fg=F
+gh=G
+hj=H
+jk=J
+kl=K
+l;=L
+qwe=Q
+wer=W
+aj=Z

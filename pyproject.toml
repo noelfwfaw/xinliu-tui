@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bingji-tui"
+version = "0.1.0"
+description = "TUI 跟打器，记录并击（和弦击键）数据 / a chord-aware follow-typing trainer"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "bingji-tui contributors" }]
+keywords = ["typing", "tui", "chord", "stenography", "bingji", "terminal"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Education",
+    "Topic :: Utilities",
+]
+dependencies = ["rich>=13.7"]
+
+[project.scripts]
+bingji = "bingji_tui.cli:main"
+
+[tool.setuptools]
+packages = ["bingji_tui", "bingji_tui.input", "bingji_tui.schemes"]
+
+[tool.setuptools.package-data]
+"bingji_tui.schemes" = ["demo/*.txt"]
