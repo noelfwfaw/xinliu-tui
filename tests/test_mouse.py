@@ -31,6 +31,14 @@ class MouseHitTests(unittest.TestCase):
         self.assertTrue(restart.contains(restart.x0, 36))
         self.assertTrue(restart.contains(restart.x0, 37))
 
+    def test_divider_hit(self):
+        state = make_state()
+        build_layout(state, 120, 38)
+        hits = [h for h in state.hits if h.action == "resize_split"]
+        self.assertTrue(hits)
+        self.assertEqual(hits[0].payload, state.divider_prompt_h)
+        self.assertGreater(state.divider_body_h, 0)
+
     def test_candidate_hits(self):
         state = make_state()
         d = demo_paths()

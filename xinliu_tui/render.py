@@ -763,9 +763,10 @@ def _help_panel() -> Panel:
         ("F3", "历史成绩"),
         ("F4", "文章库（可点击载入）"),
         ("Ctrl+P", "暂停 / 继续"),
+        ("Ctrl+↑/↓", "调整跟打框 / 输入框高度"),
         ("Ctrl+S", "保存本次成绩"),
         ("Ctrl+Q", "直接退出"),
-        ("鼠标", "点底部按钮；滚轮翻页；点历史行回放；点侧栏看并击明细"),
+        ("鼠标", "点底部按钮；拖两框分隔线调高度；滚轮翻页；点历史行回放；点侧栏看并击明细"),
         ("Space", "内置码表：提交候选"),
         ("1-9", "内置码表：选择候选"),
         ("Backspace", "删字 / 删编码"),
@@ -1092,6 +1093,18 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
         state.hits.append(
             Hit(width - _SIDE_WIDTH, body_top, width, height - 2, "chord_detail")
         )
+        state.divider_body_h = prompt_h + attempt_h
+        state.divider_prompt_h = prompt_h
+        state.hits.append(
+            Hit(
+                0,
+                body_top + prompt_h - 1,
+                main_w,
+                body_top + prompt_h + 1,
+                "resize_split",
+                prompt_h,
+            )
+        )
         side = body["side"]
         side.split_column(
             Layout(name="last", size=6),
@@ -1112,4 +1125,16 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
         body["prompt"].update(_prompt_panel(state, width, prompt_h))
         body["attempt"].update(_attempt_panel(state, width, attempt_h))
         state.hits.append(Hit(0, body_top, width, body_top + prompt_h, "recenter"))
+        state.divider_body_h = prompt_h + attempt_h
+        state.divider_prompt_h = prompt_h
+        state.hits.append(
+            Hit(
+                0,
+                body_top + prompt_h - 1,
+                width,
+                body_top + prompt_h + 1,
+                "resize_split",
+                prompt_h,
+            )
+        )
     return root

@@ -190,6 +190,25 @@ class AppFlowTests(unittest.TestCase):
             self.assertIn("旧文章", app.state.article.title)
             self.assertEqual(app.state.segment, "我们一起练习并击")
 
+    def test_ctrl_arrows_resize_panels(self):
+        from unittest.mock import patch
+
+        cfg = Config(save_history=False).normalized()
+        lib = ArticleLibrary([])
+        art = lib.get("并击演示")
+        console = Console(theme=rich_theme(get_palette(cfg.theme)))
+        app = App(console, cfg, art, art.text, 0, 1, backend=FakeInput(), library=lib)
+        build_layout(app.state, 120, 38)
+        before = app.state.divider_prompt_h
+        body_h = app.state.divider_body_h
+        with patch("xinliu_tui.app.save_layout"):
+            app.handle(KeyEvent(1, 1.0, True, 0, 0, "", "up", ctrl=True), 1.0)
+            self.assertEqual(app.cfg.prompt_rows, before - 1)
+            self.assertEqual(app.cfg.input_rows, body_h - (before - 1))
+            app.handle(KeyEvent(2, 1.1, True, 0, 0, "", "down", ctrl=True), 1.1)
+            self.assertEqual(app.cfg.prompt_rows, before)
+            self.assertEqual(app.cfg.input_rows, body_h - before)
+
     def test_mouse_toolbar_and_article_browser(self):
         cfg = Config(save_history=False, export_hyper=False).normalized()
         lib = ArticleLibrary([])

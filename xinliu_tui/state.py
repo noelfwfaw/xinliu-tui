@@ -65,6 +65,11 @@ class AppState:
     raw_events: list[KeyEvent] = field(default_factory=list)
     hits: list[Hit] = field(default_factory=list)
     prompt_scroll: int = 0
+    divider_body_h: int = 0
+    divider_prompt_h: int = 0
+    dragging_divider: bool = False
+    drag_start_y: int = 0
+    drag_start_prompt: int = 0
     history_offset: int = 0
     articles: list = field(default_factory=list)
     article_cursor: int = 0

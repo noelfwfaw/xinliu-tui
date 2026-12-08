@@ -12,7 +12,7 @@ from rich.console import Console
 
 from .articles import Article, ArticleLibrary
 from .chords import ChordTracker
-from .config import Config
+from .config import Config, save_layout
 from .events import KeyEvent, MouseEvent, ResizeEvent, is_printable_char
 from .history import build_record, load_index, save_session
 from .input.base import FakeInput, InputBackend, InputUnavailable
@@ -405,6 +405,10 @@ class App:
         if key == "tab":
             self.restart()
             return True
+        if key in ("up", "down") and ev.ctrl:
+            # Divider: Ctrl+↑ shrinks 跟打 / grows 输入; Ctrl+↓ the reverse.
+            self._adjust_split(-1 if key == "up" else 1)
+            return True
         if key == "r" and ev.ctrl:
             self.restart()
             return True
@@ -530,7 +534,15 @@ class App:
 
     # -- mouse ---------------------------------------------------------
     def _mouse(self, ev: MouseEvent, now: float) -> None:
-        self.log.debug("mouse %s button=%s x=%s y=%s wheel=%s", ev.action, ev.button, ev.x, ev.y, ev.wheel)
+        if ev.action != "move":
+            self.log.debug(
+                "mouse %s button=%s x=%s y=%s wheel=%s",
+                ev.action,
+                ev.button,
+                ev.x,
+                ev.y,
+                ev.wheel,
+            )
         if ev.action == "wheel":
             step = -1 if ev.wheel > 0 else 1
             if self.state.overlay == "articles":
@@ -549,6 +561,20 @@ class App:
             elif self.state.overlay in (None, "results"):
                 self.state.prompt_scroll = max(
                     -500, min(500, self.state.prompt_scroll + step)
+                )
+                self.state._dirty = True
+            return
+        if ev.action == "move":
+            if self.state.dragging_divider:
+                self._drag_split(ev.y)
+            return
+        if ev.action == "up":
+            if self.state.dragging_divider:
+                self.state.dragging_divider = False
+                save_layout(self.cfg)
+                self.state.set_message(
+                    f"跟打框 {self.state.divider_prompt_h} 行 / "
+                    f"输入框 {self.state.divider_body_h - self.state.divider_prompt_h} 行"
                 )
                 self.state._dirty = True
             return
@@ -572,8 +598,44 @@ class App:
             ev.x,
             ev.y,
         )
+        if hit is not None and hit.action == "resize_split":
+            # Start dragging the divider between 跟打 and 输入.
+            self.state.dragging_divider = True
+            self.state.drag_start_y = ev.y
+            self.state.drag_start_prompt = int(hit.payload or self.state.divider_prompt_h)
+            self.state._dirty = True
+            return
         if hit is not None:
             self._activate_hit(hit, now)
+
+    def _drag_split(self, y: int) -> None:
+        body_h = self.state.divider_body_h
+        if body_h <= 0:
+            return
+        prompt = self.state.drag_start_prompt + (y - self.state.drag_start_y)
+        prompt = max(6, min(prompt, body_h - 4))
+        attempt = body_h - prompt
+        self.cfg.prompt_rows = prompt
+        self.cfg.input_rows = attempt
+        self.state.divider_prompt_h = prompt
+        self.state._dirty = True
+
+    def _adjust_split(self, delta: int) -> None:
+        body_h = self.state.divider_body_h
+        if body_h <= 0:
+            body_h = max(10, self._pending_height - 10)
+        prompt = self.state.divider_prompt_h or (body_h - 8)
+        prompt = max(6, min(prompt + delta, body_h - 4))
+        attempt = body_h - prompt
+        self.cfg.prompt_rows = prompt
+        self.cfg.input_rows = attempt
+        self.state.divider_prompt_h = prompt
+        save_layout(self.cfg)
+        self.state.set_message(
+            f"跟打框 {prompt} 行 / 输入框 {attempt} 行（Ctrl+↑/↓ 调整）"
+        )
+        self.state._dirty = True
+
 
     def _hit_at(self, x: int, y: int):
         # Some console hosts report one-based or border-offset cells.  Try the

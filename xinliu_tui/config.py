@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import json
 import os
 from pathlib import Path
 import tomllib
 
 
 APP_DIR = Path(os.environ.get("XINLIU_HOME", Path.home() / ".xinliu-tui"))
+LAYOUT_FILE = APP_DIR / "layout.json"
 
 
 def _expand(p: str) -> str:
@@ -126,6 +128,36 @@ class Config:
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(self.to_toml(), encoding="utf-8")
         return p
+
+
+def load_saved_layout(cfg: Config) -> Config:
+    """Apply panel heights remembered from in-TUI resizing."""
+    if not LAYOUT_FILE.is_file():
+        return cfg
+    try:
+        data = json.loads(LAYOUT_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return cfg
+    if data.get("prompt_rows") is not None:
+        cfg.prompt_rows = int(data["prompt_rows"])
+    if data.get("input_rows") is not None:
+        cfg.input_rows = int(data["input_rows"])
+    return cfg.normalized()
+
+
+def save_layout(cfg: Config) -> Path:
+    """Remember panel heights adjusted inside the TUI."""
+    LAYOUT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    LAYOUT_FILE.write_text(
+        json.dumps(
+            {"prompt_rows": cfg.prompt_rows, "input_rows": cfg.input_rows},
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    return LAYOUT_FILE
 
 
 def load_config(path: str | os.PathLike[str] | None = None) -> Config:

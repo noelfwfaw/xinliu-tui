@@ -16,7 +16,7 @@ from rich.table import Table
 from . import __app_name__, __version__
 from .app import App, make_demo_chord_events, make_sim_events_for_text
 from .articles import ArticleLibrary, discover_dirs, load_text_file
-from .config import Config, load_config
+from .config import Config, load_config, load_saved_layout
 from .history import load_index
 from .input import open_input
 from .input.base import FakeInput, InputUnavailable
@@ -87,14 +87,16 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--simulate", nargs="?", const="auto", choices=["auto", "direct", "chord"], help="无交互生成快照")
     p.add_argument("--snapshot", metavar="PATH", help="快照输出前缀（配合 --simulate）")
     p.add_argument("--svg", metavar="PATH", help="输出 SVG 快照（配合 --simulate）")
-    p.add_argument("--width", type=int, default=120, help="快照宽度")
-    p.add_argument("--height", type=int, default=38, help="快照高度")
+    p.add_argument("--width", type=int, default=120, help="快照宽度（仅 --simulate，不影响实时 TUI）")
+    p.add_argument("--height", type=int, default=38, help="快照高度（仅 --simulate，不影响实时 TUI）")
     p.add_argument("--check", action="store_true", help="检查运行环境")
     p.add_argument("--debug", action="store_true", help="写入按键/码表/会话调试日志")
     return p
 
 
 def _apply_args(cfg: Config, args: argparse.Namespace) -> Config:
+    # Layout remembered from in-TUI resizing sits between config.toml and CLI.
+    cfg = load_saved_layout(cfg)
     if args.theme:
         cfg.theme = args.theme
     if args.gap:

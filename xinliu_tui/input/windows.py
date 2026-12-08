@@ -374,6 +374,20 @@ class WindowsConsoleInput(InputBackend):
                 MouseEvent(t=t, x=x, y=y, action="up", button=names[b], shift=shift, ctrl=ctrl, alt=alt)
             )
         self._mouse_down = current
+        if flags & MOUSE_MOVED and current:
+            b = 0 if 0 in current else sorted(current)[0]
+            out.append(
+                MouseEvent(
+                    t=t,
+                    x=x,
+                    y=y,
+                    action="move",
+                    button=names[b],
+                    shift=shift,
+                    ctrl=ctrl,
+                    alt=alt,
+                )
+            )
         if flags & DOUBLE_CLICK and not out:
             out.append(
                 MouseEvent(t=t, x=x, y=y, action="double", button="left", shift=shift, ctrl=ctrl, alt=alt)

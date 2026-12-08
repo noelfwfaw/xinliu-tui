@@ -130,6 +130,7 @@ xinliu --init-config
 | `Tab` | 重打本段 |
 | `Ctrl+R` | 重打本段 |
 | `Ctrl+P` | 暂停 / 继续 |
+| `Ctrl+↑` / `Ctrl+↓` | 调整跟打框 / 输入框高度（自动记住） |
 | `Ctrl+S` | 保存本次成绩 |
 | `Ctrl+Q` / `Ctrl+C` | 退出 |
 | `Space` | 内置码表模式：提交当前候选 |
@@ -145,6 +146,7 @@ xinliu --init-config
 - **历史成绩**：`F3` 打开，点击任意一行会把该次文章重新载入练习；滚轮翻页。
 - **候选词**：码表模式下，候选会出现在底部，直接点候选即可上屏。
 - **跟打区**：滚轮上下查看长文；点击跟打区回到当前输入位置。
+- **调整框高**：拖动跟打框和输入框之间的分隔线，或按 `Ctrl+↑/↓`；松手后自动记住，下次启动沿用。
 - **并击侧栏**：点击侧栏打开并击明细；底部的「并击」按钮同样可用。
 - **结果页**：底部按钮可重打、下一段、看历史、换文章、保存、退出。
 
@@ -288,13 +290,17 @@ TUI 本身不能改终端字体——字体由终端决定。Windows Terminal：
 
 **跟打框 / 输入框太小或太大？**
 
-用 `--prompt-rows` / `--input-rows` 固定高度（单位：行）：
+可以直接在 TUI 里调：**拖动两框之间的分隔线**，或按 `Ctrl+↑` / `Ctrl+↓`。松手/松键后会自动记住，写在 `~/.xinliu-tui/layout.json`。
+
+也可以固定启动值：
 
 ```bat
 xinliu --prompt-rows 14 --input-rows 10
 ```
 
-或写进 `~/.xinliu-tui/config.toml` 的 `[ui]`：`prompt_rows = 14`、`input_rows = 10`。设为 `0` 恢复自动。文章太长时也可以用 `--segment-chars` 减少每段字数。
+或写进 `~/.xinliu-tui/config.toml` 的 `[ui]`：`prompt_rows = 14`、`input_rows = 10`。设为 `0` 恢复自动；想清除 TUI 里记住的高度，删掉 `layout.json` 即可。文章太长时也可以用 `--segment-chars` 减少每段字数。
+
+TUI 本身不能改**终端窗口**的宽高，那由 Windows Terminal 决定：拖窗口边框，或在 profile 里设 `initialCols` / `initialRows`。`--width/--height` 只用于 `--simulate` 截图，不影响实时界面。
 
 **页面一直闪？**
 
