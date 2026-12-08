@@ -6,4 +6,4 @@ include requirements.txt
 recursive-include docs *.md *.svg
 recursive-include articles *.md
 recursive-include tests *.py
-recursive-include bingji_tui/schemes/demo *.txt
+recursive-include xinliu_tui/schemes/demo *.txt

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from bingji_tui.config import Config, load_config
+from xinliu_tui.config import Config, load_config
 
 
 class ConfigTests(unittest.TestCase):

@@ -1,6 +1,6 @@
 # 并击数据口径 / Metrics
 
-本文定义程序里每一个"并击数据"的计算方式，方便对比、复盘和写分析脚本。所有实现都在 `bingji_tui/chords.py`、`bingji_tui/typing.py`、`bingji_tui/history.py`。
+本文定义程序里每一个"并击数据"的计算方式，方便对比、复盘和写分析脚本。所有实现都在 `xinliu_tui/chords.py`、`xinliu_tui/typing.py`、`xinliu_tui/history.py`。
 
 ## 1. 原始事件
 

@@ -154,7 +154,7 @@ def build_record(
         "title": article.title,
         "article_hash": hashlib.sha1(segment.encode("utf-8")).hexdigest()[:8],
         "category": "local",
-        "source": "bingji-tui",
+        "source": "xinliu-tui",
         "time": summary["time"],
         "summary": summary,
         "grade_text": grade,
@@ -163,7 +163,7 @@ def build_record(
         "segment": segment_index + 1,
         "started_at": stamp,
         "saved_at": _stamp(),
-        "app": f"bingji-tui {__version__}",
+        "app": f"xinliu-tui {__version__}",
         "platform": platform.platform(),
         "replay_data": [e.to_dict() for e in events] if cfg.record_raw else [],
     }

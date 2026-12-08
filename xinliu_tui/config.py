@@ -6,7 +6,7 @@ from pathlib import Path
 import tomllib
 
 
-APP_DIR = Path(os.environ.get("BINGJI_HOME", Path.home() / ".bingji-tui"))
+APP_DIR = Path(os.environ.get("XINLIU_HOME", Path.home() / ".xinliu-tui"))
 
 
 def _expand(p: str) -> str:
@@ -78,7 +78,7 @@ class Config:
             return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
         lines: list[str] = [
-            "# 并击跟打器配置",
+            "# 心流跟打器配置",
             "[typing]",
             f"chord_gap_ms = {self.chord_gap_ms}",
             f"chord_max_span_ms = {self.chord_max_span_ms}",

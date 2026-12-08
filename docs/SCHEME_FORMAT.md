@@ -1,6 +1,6 @@
 # 码表与键位格式
 
-程序可以读取用户已有的、常见中文速录/并击工具使用的两种文本格式。仓库不附带这些文件；示例 `bingji_tui/schemes/demo/` 是原创的 12 条演示数据。
+程序可以读取用户已有的、常见中文速录/并击工具使用的两种文本格式。仓库不附带这些文件；示例 `xinliu_tui/schemes/demo/` 是原创的 12 条演示数据。
 
 ## 1. 码表：`code word...`
 
@@ -62,7 +62,7 @@ asdf=0
 ## 4. 使用本机速录宝目录
 
 ```bash
-bingji --sulubao "D:\path\to\速录宝平台3.2.8_并击集合"
+xinliu --sulubao "D:\path\to\速录宝平台3.2.8_并击集合"
 ```
 
 查找顺序：
@@ -75,7 +75,7 @@ ROOT/zf/*键位*.txt                   # 优先文件名中包含"空明"的
 也可以分开指定：
 
 ```bash
-bingji --mode chord --dict path/to/MasterDit.shp --map path/to/键位.txt
+xinliu --mode chord --dict path/to/MasterDit.shp --map path/to/键位.txt
 ```
 
 程序只读打开这些路径；不修改、不复制、不打包。请自行确认你有权使用相应词库。

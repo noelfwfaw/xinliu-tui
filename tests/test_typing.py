@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from bingji_tui.typing import TypingSession
+from xinliu_tui.typing import TypingSession
 
 
 class TypingTests(unittest.TestCase):

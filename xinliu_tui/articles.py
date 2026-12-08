@@ -223,7 +223,7 @@ class ArticleLibrary:
 def discover_dirs(extra: list[str] | None = None) -> list[Path]:
     here = Path(__file__).resolve().parent.parent
     dirs = [here / "articles"]
-    env = os.environ.get("BINGJI_ARTICLES")
+    env = os.environ.get("XINLIU_ARTICLES")
     if env:
         dirs.append(Path(env))
     if extra:

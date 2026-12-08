@@ -17,7 +17,7 @@ from rich.table import Table
 from rich.text import Text
 from rich.cells import cell_len
 
-from . import __app_name__, __app_name_en__
+from . import __app_name__, __app_name_en__, __tagline__
 from .chords import ChordStats, summarize_hands, hand_balance_best
 from .scoring import bar, fmt_ms, fmt_time, grade_line, sparkline
 from .state import AppState
@@ -589,6 +589,8 @@ def _help_panel() -> Panel:
         "跨度 = 同击内首键到末键按下的时间差；按住 = 首键按下到末键抬起。",
         style="dim",
     )
+    rules.append("\n")
+    rules.append(__tagline__, style="accent2")
     return Panel(
         Group(keys, Text(""), rules),
         title=Text("帮助 / 统计口径", style="title"),

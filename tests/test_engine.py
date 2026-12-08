@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import unittest
 
-from bingji_tui.schemes import demo_paths
-from bingji_tui.schemes.engine import load_engine
+from xinliu_tui.schemes import demo_paths
+from xinliu_tui.schemes.engine import load_engine
 
 
 class EngineTests(unittest.TestCase):

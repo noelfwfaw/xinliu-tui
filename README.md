@@ -1,4 +1,6 @@
-# 并击跟打器 · BingJi TUI
+# 心流跟打器 · XinLiu TUI
+
+> 让并击进入心流。
 
 一个运行在终端里的中文跟打器，重点不是"再做一个打字测试"，而是把**并击（和弦击键）**的原始数据完整记录下来：每一次按键的按下/抬起、每一击包含哪些键、按键跨度、按住时间、左右手分布、指法分布、键数直方图、峰值击键和节奏波动。
 
@@ -32,15 +34,15 @@
 需要 Python 3.11+。
 
 ```bash
-git clone <your-repo-url> bingji-tui
-cd bingji-tui
+git clone <your-repo-url> xinliu-tui
+cd xinliu-tui
 python -m pip install -e .
 ```
 
 或者不安装，直接从仓库运行：
 
 ```bash
-python -m bingji_tui
+python -m xinliu_tui
 ```
 
 唯一的运行时依赖是 [Rich](https://github.com/Textualize/rich)。
@@ -49,33 +51,33 @@ python -m bingji_tui
 
 ```bash
 # 随机一篇内置文章，直打模式
-bingji
+xinliu
 
 # 内置并击演示（12 个两键/三键和弦，一码上屏）
-bingji --mode demo
+xinliu --mode demo
 
 # 指定文章文件
-bingji --article articles/我的文章.txt
+xinliu --article articles/我的文章.txt
 
 # 使用本机速录宝目录里的空明码词库 + 键位（只读，不复制）
-bingji --sulubao "D:\path\to\速录宝平台3.2.8_并击集合"
+xinliu --sulubao "D:\path\to\速录宝平台3.2.8_并击集合"
 
 # 查看历史 / 文章 / 环境
-bingji --history
-bingji --list
-bingji --check
+xinliu --history
+xinliu --list
+xinliu --check
 
 # 查看一次会话的逐击明细（键、跨度、按住、码、上屏）
-bingji --report "~/.bingji-tui/history/sessions/20261208-120000-并击演示.json"
+xinliu --report "~/.xinliu-tui/history/sessions/20261208-120000-并击演示.json"
 
 # 生成无交互快照（会输出 *.running.* 和 *.result.* 两份）
-bingji --simulate chord --mode demo --snapshot snapshots/demo.txt --svg snapshots/demo.svg
+xinliu --simulate chord --mode demo --snapshot snapshots/demo.txt --svg snapshots/demo.svg
 ```
 
-默认配置位于 `~/.bingji-tui/config.toml`；首次使用可以先生成一份：
+默认配置位于 `~/.xinliu-tui/config.toml`；首次使用可以先生成一份：
 
 ```bash
-bingji --init-config
+xinliu --init-config
 ```
 
 ## 键位
@@ -115,7 +117,7 @@ bingji --init-config
 这些指标会同时写入：
 
 ```text
-~/.bingji-tui/history/
+~/.xinliu-tui/history/
 ├─ index.jsonl                 # 每次成绩一行，供 F3 和 --history 读取
 ├─ sessions/<时间>-<标题>.json  # 完整成绩 + 并击汇总 + 错误/慢字
 ├─ replays/<时间>-<标题>.jsonl  # 逐条 keydown/keyup 原始事件
@@ -133,7 +135,7 @@ bingji --init-config
 也可以手动指定：
 
 ```bash
-bingji --mode chord \
+xinliu --mode chord \
   --dict "D:\...\dict\空明码宏版\MasterDit.shp" \
   --map  "D:\...\zf\空明码键位.txt" \
   --auto-commit 1,3,4
@@ -167,7 +169,7 @@ auto_commit_lengths = [1, 3, 4]
 max_candidates = 8
 
 [storage]
-data_dir = "C:\\Users\\<you>\\.bingji-tui"
+data_dir = "C:\\Users\\<you>\\.xinliu-tui"
 save_history = true
 record_raw = true
 export_hyper = true
@@ -188,14 +190,14 @@ export_hyper = true
 
 ```bash
 python -m unittest discover -s tests -v
-python -m bingji_tui --check
-python -m bingji_tui --simulate chord --mode demo --snapshot snapshots/demo.txt --svg snapshots/demo.svg
+python -m xinliu_tui --check
+python -m xinliu_tui --simulate chord --mode demo --snapshot snapshots/demo.txt --svg snapshots/demo.svg
 ```
 
 代码结构：
 
 ```text
-bingji_tui/
+xinliu_tui/
 ├─ input/          # Windows 原生控制台输入 + 非 Windows 回退
 ├─ schemes/        # 码表、键位、码表输入引擎（含原创 demo）
 ├─ chords.py       # 击/并击分段与统计

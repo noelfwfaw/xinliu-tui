@@ -3,10 +3,10 @@ from __future__ import annotations
 import sys
 import unittest
 
-from bingji_tui.events import KeyEvent
+from xinliu_tui.events import KeyEvent
 
 if sys.platform == "win32":
-    from bingji_tui.input.windows import (
+    from xinliu_tui.input.windows import (
         KEY_EVENT_RECORD,
         SHIFT_PRESSED,
         WindowsConsoleInput,

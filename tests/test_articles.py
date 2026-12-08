@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from bingji_tui.articles import ArticleLibrary, load_text_file, normalize_text, split_segments
+from xinliu_tui.articles import ArticleLibrary, load_text_file, normalize_text, split_segments
 
 
 class ArticleTests(unittest.TestCase):

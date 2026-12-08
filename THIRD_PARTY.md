@@ -22,7 +22,7 @@
 - The optional chord input engine understands the common
   `code word1 word2` dictionary layout and `chord=code` key maps used by
   several Chinese stenography tools. The reader lives in
-  `bingji_tui/schemes/` and contains no bundled dictionary data.
+  `xinliu_tui/schemes/` and contains no bundled dictionary data.
 
 If you believe a file in this repository infringes your rights, please open an
 issue with the file path and the relevant details.

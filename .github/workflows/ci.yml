@@ -22,4 +22,4 @@ jobs:
       - name: Unit tests
         run: python -m unittest discover -s tests -v
       - name: Snapshot smoke test
-        run: python -m bingji_tui --simulate chord --mode demo --snapshot snapshots/ci.txt --width 110 --height 34
+        run: python -m xinliu_tui --simulate chord --mode demo --snapshot snapshots/ci.txt --width 110 --height 34

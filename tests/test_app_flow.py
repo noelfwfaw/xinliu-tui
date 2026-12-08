@@ -5,15 +5,15 @@ import unittest
 
 from rich.console import Console
 
-from bingji_tui.app import App, make_demo_chord_events
-from bingji_tui.articles import ArticleLibrary
-from bingji_tui.config import Config
-from bingji_tui.input.base import FakeInput
-from bingji_tui.schemes import demo_paths, load_engine
-from bingji_tui.state import AppState
-from bingji_tui.themes import get_palette, rich_theme
-from bingji_tui.typing import TypingSession
-from bingji_tui.chords import ChordTracker
+from xinliu_tui.app import App, make_demo_chord_events
+from xinliu_tui.articles import ArticleLibrary
+from xinliu_tui.config import Config
+from xinliu_tui.input.base import FakeInput
+from xinliu_tui.schemes import demo_paths, load_engine
+from xinliu_tui.state import AppState
+from xinliu_tui.themes import get_palette, rich_theme
+from xinliu_tui.typing import TypingSession
+from xinliu_tui.chords import ChordTracker
 
 
 class AppFlowTests(unittest.TestCase):

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import unittest
 
-from bingji_tui.chords import ChordStats, ChordTracker, peak_keys_per_second
-from bingji_tui.events import KeyEvent, key_finger, key_hand
+from xinliu_tui.chords import ChordStats, ChordTracker, peak_keys_per_second
+from xinliu_tui.events import KeyEvent, key_finger, key_hand
 
 
 def ev(key: str, t: float, down: bool = True, vk: int = 0) -> KeyEvent:

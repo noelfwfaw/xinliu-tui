@@ -5,14 +5,14 @@ import unittest
 
 from rich.console import Console
 
-from bingji_tui.articles import Article
-from bingji_tui.chords import ChordStats, ChordTracker
-from bingji_tui.config import Config
-from bingji_tui.events import KeyEvent
-from bingji_tui.render import build_layout
-from bingji_tui.state import AppState
-from bingji_tui.themes import get_palette, rich_theme
-from bingji_tui.typing import TypingSession
+from xinliu_tui.articles import Article
+from xinliu_tui.chords import ChordStats, ChordTracker
+from xinliu_tui.config import Config
+from xinliu_tui.events import KeyEvent
+from xinliu_tui.render import build_layout
+from xinliu_tui.state import AppState
+from xinliu_tui.themes import get_palette, rich_theme
+from xinliu_tui.typing import TypingSession
 
 
 def make_state() -> AppState:

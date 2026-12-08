@@ -7,12 +7,12 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 
-from bingji_tui.articles import Article
-from bingji_tui.chords import ChordStats, ChordTracker
-from bingji_tui.config import Config
-from bingji_tui.events import KeyEvent
-from bingji_tui.history import build_record, load_index, save_session
-from bingji_tui.typing import TypingSession
+from xinliu_tui.articles import Article
+from xinliu_tui.chords import ChordStats, ChordTracker
+from xinliu_tui.config import Config
+from xinliu_tui.events import KeyEvent
+from xinliu_tui.history import build_record, load_index, save_session
+from xinliu_tui.typing import TypingSession
 
 
 class HistoryTests(unittest.TestCase):

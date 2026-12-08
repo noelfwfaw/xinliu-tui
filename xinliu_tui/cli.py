@@ -37,10 +37,10 @@ def _console(cfg: Config) -> Console:
 
 def _build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="bingji",
-        description="并击跟打器 / BingJi TUI — a follow-typing trainer with chord telemetry",
+        prog="xinliu",
+        description="心流跟打器 / XinLiu TUI — a follow-typing trainer with chord telemetry",
     )
-    p.add_argument("--version", action="version", version=f"bingji-tui {__version__}")
+    p.add_argument("--version", action="version", version=f"xinliu-tui {__version__}")
     p.add_argument("--config", metavar="PATH", help="配置文件路径")
     p.add_argument("--init-config", action="store_true", help="写入默认配置并退出")
     p.add_argument("--article", metavar="NAME|PATH", help="文章标题、ID 或 txt 路径")
