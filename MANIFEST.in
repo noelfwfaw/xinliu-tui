@@ -3,7 +3,9 @@ include README.md
 include THIRD_PARTY.md
 include CONTRIBUTING.md
 include requirements.txt
+include xinliu.cmd
 recursive-include docs *.md *.svg
 recursive-include articles *.md
+recursive-include scripts *.ps1
 recursive-include tests *.py
 recursive-include xinliu_tui/schemes/demo *.txt

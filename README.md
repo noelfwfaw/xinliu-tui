@@ -47,6 +47,24 @@ python -m xinliu_tui
 
 唯一的运行时依赖是 [Rich](https://github.com/Textualize/rich)。
 
+## 便捷启动（Windows）
+
+最简单的方式：双击项目根目录的 `xinliu.cmd`。它会自动切换到项目目录、优先使用 `.venv`，窗口结束后停住，方便看成绩。
+
+把 `.txt` 文件拖到 `xinliu.cmd` 上，可以直接用这篇文章启动。也可以在终端里带参数：
+
+```bat
+xinliu.cmd --mode demo
+```
+
+想要桌面/开始菜单图标，运行一次：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install-shortcut.ps1
+```
+
+脚本会创建「心流跟打器」快捷方式（桌面 + 开始菜单），使用 Python 图标，目标就是本项目的 `xinliu.cmd`。之后双击图标即可进入 TUI，不需要记命令行参数。
+
 ## 快速开始
 
 ```bash
