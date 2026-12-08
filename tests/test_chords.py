@@ -66,6 +66,8 @@ class ChordTrackerTests(unittest.TestCase):
         self.assertEqual(stats.histogram["2"], 3)
         self.assertEqual(stats.max_chord_keys, 2)
         self.assertAlmostEqual(stats.chord_rate, 100.0)
+        self.assertEqual(stats.peak_kps, 6)
+        self.assertEqual(stats.peak_sps, 3)
 
     def test_hand_mapping(self):
         self.assertEqual(key_hand("a"), "left")

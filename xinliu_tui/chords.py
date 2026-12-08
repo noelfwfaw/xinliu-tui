@@ -330,6 +330,7 @@ class ChordStats:
     top_chords: list[tuple[str, int]] = field(default_factory=list)
     top_keys: list[tuple[str, int]] = field(default_factory=list)
     peak_kps: float = 0.0
+    peak_sps: float = 0.0
     near_pairs: int = 0
     equiv_interval_ms: float = 0.0
     equiv_jijian: float = 0.0
@@ -452,6 +453,7 @@ class ChordStats:
         out.top_chords = chord_counter.most_common(6)
         out.top_keys = key_counter.most_common(6)
         out.peak_kps = peak_keys_per_second(times)
+        out.peak_sps = peak_keys_per_second([s.start_t for s in sl])
         # Equivalent metrics (interval-based, same idea as Hyper's records).
         diffs = [
             (b - a) * 1000.0
@@ -513,6 +515,7 @@ class ChordStats:
             "top_chords": self.top_chords,
             "top_keys": self.top_keys,
             "peak_kps": round(self.peak_kps, 4),
+            "peak_sps": round(self.peak_sps, 4),
             "near_pairs": self.near_pairs,
             "equiv_interval_ms": round(self.equiv_interval_ms, 3),
             "equiv_jijian": round(self.equiv_jijian, 4),

@@ -226,7 +226,11 @@ def _metrics(state: AppState, width: int) -> RenderableType:
         ("并击", dash if text_only else f"{st.chords}", "" if text_only else "次"),
         ("并击率", dash if text_only else f"{st.chord_rate:.1f}", "" if text_only else "%"),
         ("均击", dash if text_only else f"{st.avg_keys_per_stroke:.2f}", "" if text_only else "键/击"),
-        ("峰击", dash if text_only else f"{st.peak_kps:.1f}", "" if text_only else "键/秒"),
+        (
+            "峰击",
+            dash if text_only else f"{(st.peak_sps if s.stroke_based else st.peak_kps):.1f}",
+            "" if text_only else f"{input_unit}/秒",
+        ),
         ("键数", dash if text_only else f"{s.key_presses}", "" if text_only else "键"),
         ("打词", f"{daci}" if words_ok else dash, "" if words_ok else "词"),
         ("打词率", f"{daci_rate:.1f}" if words_ok else dash, "" if words_ok else "%"),
@@ -580,6 +584,7 @@ def _result_panel(state: AppState, body_height: int = 30) -> Panel:
                 padding=(0, 1),
             )
         input_unit = "击" if summary.get("stroke_based") else "键"
+        peak = st.peak_sps if summary.get("stroke_based") else st.peak_kps
         pairs = [
             ("速度", f"{summary['speed']:.1f} 字/分", "并击", f"{st.chords} 次"),
             ("击键", f"{summary['jijian']:.2f} {input_unit}/秒", "并击率", f"{st.chord_rate:.1f}%"),
@@ -587,7 +592,7 @@ def _result_panel(state: AppState, body_height: int = 30) -> Panel:
             ("键准", f"{summary['key_accuracy']:.1f}%", "最大并击", f"{st.max_chord_keys} 键"),
             ("连击", f"{summary['max_combo']}", "双手率", f"{st.both_hands_rate:.0f}%"),
             ("用时", fmt_time(summary["time"]), "跨度中位", fmt_ms(st.span_p50_ms)),
-            ("错字", f"{summary['wrong']}", "峰击", f"{st.peak_kps:.1f}"),
+            ("错字", f"{summary['wrong']}", "峰击", f"{peak:.1f} {input_unit}/秒"),
         ]
         for a, b, c, d in pairs:
             t.add_row(a, b, c, d)

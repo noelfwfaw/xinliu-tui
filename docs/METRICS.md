@@ -68,7 +68,7 @@ is_chord = (n_keys >= 2)
 | 双手率 `both_hands_rate` | 双手并击 / 并击数 |
 | 键法 `left_keys/right_keys/space_keys` | 左/右/空格按键数及比例 |
 | 指法 `finger_counts` | 按食指/中指/无名指/小指/拇指统计 |
-| 峰击 `peak_kps` | 任意 1 秒窗口内最大 keydown 数 |
+| 峰击 `peak_kps` / `peak_sps` | 任意 1 秒窗口内最大输入数；并击显示击中数（击/秒），串击显示 keydown 数（键/秒） |
 | 串击对数 `near_pairs` | 同一击内先松后按的键对，用于观察"没并住"的情况 |
 
 ### 左右手与手指
