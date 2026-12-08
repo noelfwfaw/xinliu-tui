@@ -62,6 +62,7 @@ class AppState:
     jijian_series: list[float] = field(default_factory=list)
     keyacc_series: list[float] = field(default_factory=list)
     history: list[dict] = field(default_factory=list)
+    history_detail: dict | None = None
     history_totals: dict = field(
         default_factory=lambda: {"days": 0, "total": 0, "today": 0}
     )
@@ -187,6 +188,7 @@ class AppState:
         self.overlay = None
         self.saved_paths = {}
         self.result_record = None
+        self.history_detail = None
         self.paused = False
         self.pause_started = None
         self.pause_total = 0.0

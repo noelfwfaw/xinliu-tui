@@ -191,6 +191,37 @@ def build_record(
     return record
 
 
+def index_entry(record: dict, session_file: str = "") -> dict:
+    """Build one compact history-index row from a full session record."""
+    return {
+        "saved_at": record.get("saved_at"),
+        "started_at": record.get("started_at"),
+        "title": record.get("title"),
+        "mode": record.get("mode"),
+        "scheme": record.get("scheme"),
+        "speed": record.get("speed"),
+        "jijian": record.get("jijian"),
+        "machang": record.get("machang"),
+        "key_accuracy": record.get("jianzhun"),
+        "chords": record.get("sticky"),
+        "chord_rate": record.get("chord_stats", {}).get("chord_rate"),
+        "text_only": record.get("text_only"),
+        "length": record.get("length"),
+        "typed": (record.get("summary") or {}).get("typed", record.get("length")),
+        "time": record.get("time"),
+        "huigai": record.get("huigai"),
+        "tuige": record.get("tuige"),
+        "wrong": record.get("wrong"),
+        "daci": record.get("daci"),
+        "daci_available": record.get("daci_available"),
+        "daci_rate": record.get("daci_rate"),
+        "jianshu": record.get("jianshu"),
+        "max_combo": record.get("max_combo"),
+        "stroke_based": (record.get("summary") or {}).get("stroke_based"),
+        "session_file": session_file,
+    }
+
+
 def save_session(
     cfg: Config,
     record: dict,
@@ -243,30 +274,7 @@ def save_session(
 
     # 3) append-only index
     index_path = cfg.history_dir / "index.jsonl"
-    entry = {
-        "saved_at": record.get("saved_at"),
-        "started_at": record.get("started_at"),
-        "title": record.get("title"),
-        "mode": record.get("mode"),
-        "scheme": record.get("scheme"),
-        "speed": record.get("speed"),
-        "jijian": record.get("jijian"),
-        "machang": record.get("machang"),
-        "key_accuracy": record.get("jianzhun"),
-        "chords": record.get("sticky"),
-        "chord_rate": record.get("chord_stats", {}).get("chord_rate"),
-        "text_only": record.get("text_only"),
-        "length": record.get("length"),
-        "typed": (record.get("summary") or {}).get("typed", record.get("length")),
-        "time": record.get("time"),
-        "daci": record.get("daci"),
-        "daci_available": record.get("daci_available"),
-        "daci_rate": record.get("daci_rate"),
-        "jianshu": record.get("jianshu"),
-        "max_combo": record.get("max_combo"),
-        "stroke_based": (record.get("summary") or {}).get("stroke_based"),
-        "session_file": str(session_path),
-    }
+    entry = index_entry(record, str(session_path))
     with index_path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
     paths["index"] = str(index_path)
@@ -304,6 +312,9 @@ def _enrich_index_entry(entry: dict) -> None:
         or entry.get("daci") is None
         or entry.get("jianshu") is None
         or entry.get("machang") is None
+        or entry.get("huigai") is None
+        or entry.get("tuige") is None
+        or entry.get("wrong") is None
         or entry.get("stroke_based") is None
         or entry.get("stroke_based") is False
     )
@@ -324,6 +335,9 @@ def _enrich_index_entry(entry: dict) -> None:
         "jianshu",
         "max_combo",
         "machang",
+        "huigai",
+        "tuige",
+        "wrong",
     ):
         if entry.get(key) is None and data.get(key) is not None:
             entry[key] = data[key]

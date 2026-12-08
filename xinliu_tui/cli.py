@@ -423,9 +423,15 @@ def _simulate(
     state.tick(state.now)
     # Keep the result in memory only; do not write a simulation to history.
     app.state.now = state.now
-    state.overlay = "results"
+    state.overlay = None
     result_paths = _write_snapshots(
         state, args, width, height, suffix="result", console=console
+    )
+    # The result page is gone; the bottom history strip is the entry point.
+    state.history_detail = state.result_record
+    state.overlay = "detail"
+    detail_paths = _write_snapshots(
+        state, args, width, height, suffix="detail", console=console
     )
     s = state.session.summary(state.now)
     st = state.stats
@@ -438,7 +444,7 @@ def _simulate(
         f"均击 {st.avg_keys_per_stroke:.2f} 键/击，"
         f"最大 {st.max_chord_keys} 键，跨度中位 {st.span_p50_ms:.1f}ms[/dim]"
     )
-    for p in running_paths + result_paths:
+    for p in running_paths + result_paths + detail_paths:
         console.print(f"[dim]快照: {p}[/dim]")
     return 0
 

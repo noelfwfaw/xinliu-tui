@@ -48,6 +48,8 @@ class AppFlowTests(unittest.TestCase):
             app.state.now = ev.t
             app.handle(ev, ev.t)
         self.assertTrue(app.state.finished)
+        self.assertIsNone(app.state.overlay)
+        self.assertTrue(app.state.history)
         self.assertEqual(app.state.session.pos, len(art.text))
         self.assertEqual(app.state.stats.chords, 12)
         self.assertEqual(app.state.stats.chord_rate, 100.0)
@@ -189,6 +191,41 @@ class AppFlowTests(unittest.TestCase):
             self.assertEqual(app.state.overlay, None)
             self.assertIn("旧文章", app.state.article.title)
             self.assertEqual(app.state.segment, "我们一起练习并击")
+
+    def test_history_detail_opens_saved_record(self):
+        import json
+        import tempfile
+        from pathlib import Path
+
+        cfg = Config(save_history=False, export_hyper=False).normalized()
+        lib = ArticleLibrary([])
+        art = lib.get("并击演示")
+        console = Console(theme=rich_theme(get_palette(cfg.theme)))
+        app = App(
+            console,
+            cfg,
+            art,
+            art.text,
+            0,
+            1,
+            backend=FakeInput(),
+            library=lib,
+        )
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "session.json"
+            p.write_text(
+                json.dumps(
+                    {"title": "旧成绩", "speed": 88.8, "started_at": "2026-01-01 10:00:00"},
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            app.state.history = [
+                {"session_file": str(p), "started_at": "2026-01-01 10:00:00"}
+            ]
+            app.open_history_detail(0)
+            self.assertEqual(app.state.overlay, "detail")
+            self.assertEqual(app.state.history_detail["title"], "旧成绩")
 
     def test_ctrl_arrows_resize_panels(self):
         from unittest.mock import patch

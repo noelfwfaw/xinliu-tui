@@ -236,6 +236,37 @@ class RenderTests(unittest.TestCase):
             [span.style for span in text.spans], ["correct", "correct"]
         )
 
+    def test_history_strip_and_detail(self):
+        state = make_state()
+        state.history = [
+            {
+                "started_at": "2026-01-01 00:00:00",
+                "title": "历史",
+                "speed": 100.0,
+                "jijian": 4.0,
+                "machang": 1.1,
+                "length": 80,
+                "time": 60.0,
+                "huigai": 1,
+                "tuige": 2,
+                "key_accuracy": 99.0,
+                "daci_rate": 50.0,
+                "daci_available": True,
+            }
+        ]
+        text = self.render(state, width=120, height=38)
+        self.assertIn("历史成绩", text)
+        for label in ("速度", "击键", "码长", "字数", "用时", "回改", "退格", "键准", "打词", "详情"):
+            self.assertIn(label, text)
+        self.assertIn("history_detail", {h.action for h in state.hits})
+
+        state.history_detail = state.history[0]
+        text = self.render(state, width=120, height=38, overlay="detail")
+        self.assertIn("成绩详情", text)
+        self.assertIn("回改", text)
+        self.assertIn("退格", text)
+        self.assertIn("100.00 字/分", text)
+
     def test_help_screen(self):
         text = self.render(make_state(), overlay="help")
         self.assertIn("统计口径", text)

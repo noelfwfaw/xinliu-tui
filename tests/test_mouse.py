@@ -62,6 +62,29 @@ class MouseHitTests(unittest.TestCase):
         self.assertGreater(len(rows), 0)
         self.assertEqual(rows[0].payload, 0)
 
+    def test_bottom_history_strip_rows_open_detail(self):
+        state = make_state()
+        state.history = [
+            {
+                "started_at": "2026-01-01 00:00:00",
+                "title": "历史",
+                "speed": 100,
+                "jijian": 4,
+                "machang": 1.1,
+                "length": 80,
+                "time": 60,
+                "huigai": 1,
+                "tuige": 2,
+                "key_accuracy": 99,
+                "daci_rate": 50,
+                "daci_available": True,
+            }
+        ]
+        self.actions(state, height=38)
+        rows = [h for h in state.hits if h.action == "history_detail"]
+        self.assertTrue(rows)
+        self.assertEqual(rows[0].payload, 0)
+
     def test_history_rows(self):
         state = make_state()
         state.history = [

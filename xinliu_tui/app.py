@@ -17,7 +17,7 @@ from .chords import ChordTracker
 from .config import Config, load_saved_window, save_layout
 from .dicts import DEFAULT_DICT_DIR, HintDict, code_hint, discover_dict_files
 from .events import KeyEvent, MouseEvent, ResizeEvent, is_printable_char
-from .history import build_record, load_index, load_totals, save_session
+from .history import build_record, index_entry, load_index, load_totals, save_session
 from .input.base import FakeInput, InputBackend, InputUnavailable
 from .render import build_layout
 from .screen import AnsiScreen
@@ -86,6 +86,8 @@ class App:
         self._rng = random.Random()
         self.web = WebFetcher()
         self.state.history_totals = load_totals(self.cfg)
+        if self.cfg.save_history:
+            self.state.history = load_index(self.cfg)
         self.dict_dir = (
             Path(self.cfg.dict_dir) if self.cfg.dict_dir else DEFAULT_DICT_DIR
         )
@@ -345,7 +347,10 @@ class App:
             self.state.ime_warning = False
         if self._global(ev, now):
             return
-        if self.state.overlay in ("help", "chords"):
+        if self.state.finished and self.state.overlay is None:
+            # Keep the finished text stable; F2/Tab/Ctrl+R still work above.
+            return
+        if self.state.overlay in ("help", "chords", "detail"):
             return
         if self.state.overlay == "history":
             self._history_key(ev)
@@ -564,6 +569,27 @@ class App:
         if self.state.session.pos and not self._saved:
             self.save(auto=True)
         self._quit = True
+
+    def open_history_detail(self, index: int) -> None:
+        if not (0 <= index < len(self.state.history)):
+            return
+        row = self.state.history[index]
+        record: dict = dict(row)
+        path = row.get("session_file")
+        if path:
+            try:
+                loaded = json.loads(Path(path).read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    record = loaded
+            except (OSError, ValueError):
+                pass
+        if not path and self.state.result_record:
+            current = self.state.result_record
+            if current.get("started_at") == row.get("started_at"):
+                record = current
+        self.state.history_detail = record
+        self.state.overlay = "detail"
+        self.state._dirty = True
 
     def toggle_history(self) -> None:
         if self.state.overlay == "history":
@@ -1093,6 +1119,9 @@ class App:
         if action == "history_load":
             self._load_history_at(int(hit.payload))
             return
+        if action == "history_detail":
+            self.open_history_detail(int(hit.payload))
+            return
         if action == "recenter":
             self.state.prompt_scroll = 0
             self.state._dirty = True
@@ -1330,9 +1359,11 @@ class App:
         )
         if self.state.session.finished and not self.state.finished:
             self.state.finished = True
-            self.state.overlay = "results"
+            self.state.overlay = None
             if not self._saved:
                 self.save(auto=True)
+            if self.state.history:
+                self.state.set_message("完成 · 成绩已加入下方历史 · 点击行看详情", 6.0)
         self.state._dirty = True
 
     # -- actions -------------------------------------------------------
@@ -1445,7 +1476,18 @@ class App:
             )
             self.state.saved_paths = paths
             self.state.set_message("成绩已保存")
+            self.state.history = load_index(self.cfg)
+            self.state.history_offset = 0
         else:
+            # Snapshot/demo runs keep the record in memory so the history
+            # strip still shows what was just typed, but nothing is written.
+            entry = index_entry(record)
+            self.state.history = [entry] + [
+                row
+                for row in self.state.history
+                if row.get("started_at") != entry.get("started_at")
+            ]
+            self.state.history_offset = 0
             self.state.set_message("模拟模式（不写历史）")
         self._saved = True
         self.state.history_totals = load_totals(self.cfg)

@@ -453,7 +453,16 @@ def _rhythm_panel(state: AppState) -> Panel:
 
 
 def _tool_buttons(state: AppState) -> list[tuple[str, str]]:
-    if state.overlay in ("help", "history", "articles", "chords", "random", "web", "dicts"):
+    if state.overlay in (
+        "help",
+        "history",
+        "articles",
+        "chords",
+        "random",
+        "web",
+        "dicts",
+        "detail",
+    ):
         return [("返回", "close"), ("帮助", "help"), ("文章", "articles"), ("退出", "quit")]
     if state.overlay == "results":
         return [
@@ -479,7 +488,10 @@ def _tool_buttons(state: AppState) -> list[tuple[str, str]]:
             "hint_toggle",
         ),
         ("重打", "restart"),
-        ("继续" if state.paused else "暂停", "pause"),
+        (
+            "下段" if state.finished else ("继续" if state.paused else "暂停"),
+            "advance" if state.finished else "pause",
+        ),
         ("保存", "save"),
         ("历史", "history"),
         ("退出", "quit"),
@@ -800,7 +812,7 @@ def _help_panel() -> Panel:
         ("Ctrl+↑/↓", "调整跟打框 / 输入框高度"),
         ("Ctrl+S", "保存本次成绩"),
         ("Ctrl+Q", "直接退出"),
-        ("鼠标", "点底部按钮；拖两框分隔线调高度；滚轮翻页；点历史行回放；点侧栏看并击明细"),
+        ("鼠标", "点底部按钮；拖分隔线调高度；点底部历史行看详情；F3 里点行重打、点行尾详情；滚轮翻页"),
         ("Space", "内置码表：提交候选"),
         ("1-9", "内置码表：选择候选"),
         ("Backspace", "删字 / 删编码"),
@@ -1027,6 +1039,227 @@ def _dicts_panel(state: AppState, top: int, width: int, height: int) -> Panel:
     )
 
 
+def _history_strip(state: AppState, top: int, width: int, height: int) -> Panel:
+    """Recent results pinned above the toolbar, as in classic 跟打器."""
+    content_w = max(20, width - 4)
+    show_title = content_w >= 100
+    show_extra = content_w >= 80
+    rows = max(1, height - 3)
+    total = len(state.history)
+
+    def daci_text(row: dict) -> str:
+        if row.get("daci_available") is False:
+            return "—"
+        rate = row.get("daci_rate")
+        return f"{float(rate):.1f}%" if rate is not None else "—"
+
+    def count_text(row: dict, key: str) -> str:
+        value = row.get(key)
+        return "—" if value is None else str(int(value))
+
+    columns: list[tuple[str, int | None, object, bool, str]] = [
+        ("#", 2, lambda r: "", True, "dim"),
+    ]
+    if show_title:
+        columns.append(("文章", None, lambda r: str(r.get("title", "")), False, "accent2"))
+    columns += [
+        ("速度", 5, lambda r: f"{float(r.get('speed') or 0):.1f}", True, "value"),
+        ("击键", 5, lambda r: f"{float(r.get('jijian') or 0):.2f}", True, "value"),
+        ("码长", 5, lambda r: f"{float(r.get('machang') or 0):.2f}", True, "value"),
+        ("字数", 4, lambda r: str(int(r.get("length") or 0)), True, "dim"),
+        ("用时", 7, lambda r: fmt_time(float(r.get("time") or 0)), True, "dim"),
+    ]
+    if show_extra:
+        columns += [
+            ("回改", 4, lambda r: count_text(r, "huigai"), True, "dim"),
+            ("退格", 4, lambda r: count_text(r, "tuige"), True, "dim"),
+        ]
+    columns += [
+        (
+            "键准",
+            6,
+            lambda r: f"{float(r.get('key_accuracy') or 0):.1f}%",
+            True,
+            "dim",
+        ),
+        ("打词", 6, daci_text, True, "chord"),
+        ("", 4, lambda r: "详情", False, "button"),
+    ]
+
+    fixed = sum(w for _, w, _, _, _ in columns if w) + (len(columns) - 1)
+    title_w = max(8, content_w - fixed)
+
+    def make_line(values: list[str], style: str | None = None) -> Text:
+        line = Text()
+        last = len(columns) - 1
+        for i, (cell, (_, _, _, _, cell_style)) in enumerate(zip(values, columns)):
+            line.append(cell, style=style or cell_style)
+            if i != last:
+                line.append(" ", style=style or cell_style)
+        return line
+
+    header = make_line(
+        [
+            (
+                _fit_right(label, title_w if w is None else w)
+                if right
+                else _fit(label, title_w if w is None else w)
+            )
+            for label, w, _, right, _ in columns
+        ],
+        style="label",
+    )
+    lines: list[RenderableType] = [header]
+    if total:
+        for i, row in enumerate(state.history[:rows]):
+            values = []
+            for label, w, getter, right, _ in columns:
+                ww = title_w if w is None else w
+                text = str(i + 1) if label == "#" else str(getter(row))
+                values.append(_fit_right(text, ww) if right else _fit(text, ww))
+            lines.append(make_line(values))
+            state.hits.append(
+                Hit(0, top + 2 + i, width, top + 3 + i, "history_detail", i)
+            )
+    else:
+        lines.append(
+            Text("还没有成绩 · 完成一段后会自动出现在这里", style="dim")
+        )
+    totals = state.history_totals
+    title_text = (
+        f"历史成绩 · 打字 {int(totals.get('days', 0))} 天 · "
+        f"总 {int(totals.get('total', 0)):,} 字 · "
+        f"今日 {int(totals.get('today', 0)):,} 字 · "
+        "点击行看详情 · F3 全部"
+    )
+    return Panel(
+        Group(*lines),
+        title=Text(title_text, style="title"),
+        border_style="border",
+        box=box.ROUNDED,
+        padding=(0, 1),
+    )
+
+
+def _detail_panel(state: AppState, body_height: int = 30) -> Panel:
+    record = state.history_detail or {}
+    summary = record.get("summary") or {}
+    chord = record.get("chord_stats") or {}
+    if not record:
+        return Panel(
+            Align.center(Text("没有可显示的成绩", style="dim"), vertical="middle"),
+            title=Text("成绩详情", style="title"),
+            border_style="accent",
+            box=box.ROUNDED,
+        )
+
+    def number(key: str, default: float = 0.0) -> float:
+        value = record.get(key)
+        if value is None:
+            value = summary.get(key)
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return default
+
+    text_only = bool(record.get("text_only"))
+    daci_available = record.get("daci_available", summary.get("daci_available"))
+    if daci_available is False:
+        daci = "—"
+    else:
+        daci = f"{number('daci_rate'):.1f}%"
+    unit = "击" if summary.get("stroke_based", record.get("stroke_based")) else "键"
+    chord_rate = record.get("chord_rate")
+    if chord_rate is None:
+        chord_rate = chord.get("chord_rate")
+    try:
+        chord_rate_text = f"{float(chord_rate):.1f}%"
+    except (TypeError, ValueError):
+        chord_rate_text = "—"
+    chord_count = record.get("sticky")
+    if chord_count is None:
+        chord_count = record.get("chords", summary.get("chords"))
+    if isinstance(chord_count, (list, tuple)):
+        chord_count = len(chord_count)
+    try:
+        chord_count_text = f"{int(chord_count or 0)} 次"
+    except (TypeError, ValueError):
+        chord_count_text = "—"
+
+    table = Table.grid(expand=True, padding=(0, 2))
+    table.add_column(width=12, style="label")
+    table.add_column(justify="right", style="value")
+    table.add_column(width=12, style="label")
+    table.add_column(justify="right", style="value")
+    pairs = [
+        ("速度", f"{number('speed'):.2f} 字/分", "用时", fmt_time(number("time"))),
+        (
+            "击键",
+            "—" if text_only else f"{number('jijian'):.2f} {unit}/秒",
+            "字数",
+            f"{int(number('length'))}",
+        ),
+        (
+            "码长",
+            "—" if text_only else f"{number('machang'):.2f} {unit}/字",
+            "键数",
+            f"{int(number('jianshu'))}",
+        ),
+        ("键准", f"{number('key_accuracy', number('jianzhun')):.1f}%", "连击", f"{int(number('max_combo'))}"),
+        ("回改", f"{int(number('huigai'))}", "退格", f"{int(number('tuige'))}"),
+        ("错字", f"{int(number('wrong'))}", "打词率", daci),
+    ]
+    if not text_only:
+        pairs += [
+            (
+                "并击",
+                chord_count_text,
+                "并击率",
+                chord_rate_text,
+            ),
+            (
+                "均击",
+                f"{float(chord.get('avg_keys_per_stroke') or 0):.2f}",
+                "最大并击",
+                f"{int(chord.get('max_chord_keys') or 0)} 键",
+            ),
+            (
+                "双手率",
+                f"{float(chord.get('both_hands_rate') or 0):.0f}%",
+                "峰击",
+                f"{float(chord.get('peak_kps') or 0):.1f} 键/秒",
+            ),
+            (
+                "跨度中位",
+                fmt_ms(float(chord.get("span_p50_ms") or 0)),
+                "节奏 CV",
+                f"{float(chord.get('rhythm_cv') or 0):.3f}",
+            ),
+        ]
+    for a, b, c, d in pairs:
+        table.add_row(a, b, c, d)
+
+    stamp = str(record.get("started_at") or "")
+    title = str(record.get("title") or "")
+    heading = stamp if not title else f"{stamp} · {title}"
+    lines: list[RenderableType] = [table]
+    grade = str(record.get("grade_text") or "")
+    if grade:
+        lines.append(Text(grade, style="dim"))
+    if text_only:
+        lines.append(
+            Text("外部输入法文本模式：并击 / 键位 / 码长 / 打词未采集", style="warning")
+        )
+    lines.append(Text("Esc 返回 · F3 全部历史", style="dim"))
+    return Panel(
+        Group(*lines),
+        title=Text(f"成绩详情 · {heading}", style="title"),
+        border_style="accent",
+        box=box.ROUNDED,
+        padding=(0, 1),
+    )
+
+
 def _history_panel(state: AppState, top: int, width: int, height: int) -> Panel:
     rows = max(1, height - 3)
     total = len(state.history)
@@ -1073,6 +1306,7 @@ def _history_panel(state: AppState, top: int, width: int, height: int) -> Panel:
         columns.append(
             ("键数", 5, lambda r: str(int(r.get("jianshu") or 0)), True, "dim")
         )
+    columns.append(("详情", 4, lambda r: "详情", False, "button"))
 
     fixed = sum(w for _, w, _, _, _ in columns if w) + (len(columns) - 1)
     title_w = max(8, content_w - fixed)
@@ -1109,6 +1343,16 @@ def _history_panel(state: AppState, top: int, width: int, height: int) -> Panel:
             state.hits.append(
                 Hit(0, top + 2 + i, width, top + 3 + i, "history_load", offset + i)
             )
+            state.hits.append(
+                Hit(
+                    max(0, width - 9),
+                    top + 2 + i,
+                    max(0, width - 2),
+                    top + 3 + i,
+                    "history_detail",
+                    offset + i,
+                )
+            )
     else:
         lines.append(Text("还没有保存过成绩", style="dim"))
     totals = state.history_totals
@@ -1116,7 +1360,7 @@ def _history_panel(state: AppState, top: int, width: int, height: int) -> Panel:
         f"历史成绩 · 打字 {int(totals.get('days', 0))} 天 · "
         f"总 {int(totals.get('total', 0)):,} 字 · "
         f"今日 {int(totals.get('today', 0)):,} 字 · "
-        "点击重打 · 滚轮 · F3/Esc 返回"
+        "点击重打 · 行尾详情看成绩 · 滚轮 · F3/Esc 返回"
     )
     return Panel(
         Group(*lines),
@@ -1289,8 +1533,11 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
     overlay = state.overlay is not None
     metrics_rows = (_METRIC_COUNT + metric_columns(width) - 1) // metric_columns(width)
     metrics_h = metrics_rows
+    history_h = 0
+    if not overlay and height >= 20:
+        history_h = 5 if height >= 28 else 4
     body_top = 1
-    body_height = height - 1 - (0 if overlay else metrics_h) - 2
+    body_height = height - 1 - (0 if overlay else metrics_h) - 2 - history_h
     show_side = (
         state.config.show_side_panel
         and width >= _SIDE_MIN_WIDTH
@@ -1302,6 +1549,8 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
     if not overlay:
         parts.append(Layout(name="body", ratio=1))
         parts.append(Layout(name="metrics", size=metrics_h))
+        if history_h:
+            parts.append(Layout(name="history", size=history_h))
     else:
         parts.append(Layout(name="body", ratio=1))
     parts.append(Layout(name="footer", size=2))
@@ -1309,6 +1558,10 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
     root["header"].update(_header(state, width))
     if not overlay:
         root["metrics"].update(_metrics(state, width))
+        if history_h:
+            root["history"].update(
+                _history_strip(state, height - 2 - history_h, width, history_h)
+            )
     root["footer"].update(_footer(state, width, height))
     state.hits.append(Hit(0, 0, width, 1, "articles"))
 
@@ -1333,6 +1586,9 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
         return root
     if state.overlay == "chords":
         body.update(_chord_panel(state, body_height))
+        return root
+    if state.overlay == "detail":
+        body.update(_detail_panel(state, body_height))
         return root
     if state.overlay == "results":
         body.update(_result_panel(state, body_height))
