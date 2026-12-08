@@ -42,6 +42,13 @@ def _fit(text: str, width: int) -> str:
     return "".join(out) + " " * (width - used)
 
 
+def _fit_right(text: str, width: int) -> str:
+    s = str(text)
+    while s and cell_len(s) > width:
+        s = s[:-1]
+    return " " * max(0, width - cell_len(s)) + s
+
+
 def _key_chip(key: str) -> Text:
     return Text(f" {key} ", style="chord")
 
@@ -801,36 +808,76 @@ def _history_panel(state: AppState, top: int, width: int, height: int) -> Panel:
     offset = max(0, min(state.history_offset, max(0, total - rows)))
     state.history_offset = offset
     content_w = max(30, width - 4)
-    title_w = max(8, content_w - (16 + 6 + 5 + 4 + 6 + 6 + 6))
-    header = Text()
-    header.append(
-        _fit("时间", 16)
-        + " "
-        + _fit("文章", title_w)
-        + " "
-        + _fit("速度", 6)
-        + " "
-        + _fit("击键", 5)
-        + " "
-        + _fit("并击", 4)
-        + " "
-        + _fit("并击率", 6)
-        + " "
-        + _fit("键准", 6),
+    show_extra = content_w >= 88
+    show_keys = content_w >= 112
+
+    def daci_text(row: dict) -> str:
+        if row.get("daci_available") is False or row.get("daci") is None:
+            return "—"
+        return str(int(row.get("daci") or 0))
+
+    # (label, width or None for the flexible title, getter, right align, style)
+    columns: list[tuple[str, int | None, object, bool, str]] = [
+        ("时间", 16, lambda r: str(r.get("started_at", ""))[:16], False, "dim"),
+        ("文章", None, lambda r: str(r.get("title", "")), False, "accent2"),
+        ("速度", 6, lambda r: f"{float(r.get('speed') or 0):.1f}", True, "value"),
+        ("击键", 5, lambda r: f"{float(r.get('jijian') or 0):.2f}", True, "value"),
+    ]
+    if show_extra:
+        columns += [
+            ("码长", 5, lambda r: f"{float(r.get('machang') or 0):.2f}", True, "value"),
+            ("字数", 4, lambda r: str(int(r.get("length") or 0)), True, "dim"),
+        ]
+    columns += [
+        (
+            "并击",
+            4,
+            lambda r: str(r.get("chords") if r.get("chords") is not None else "—"),
+            True,
+            "chord",
+        ),
+        ("并击率", 6, lambda r: f"{float(r.get('chord_rate') or 0):.1f}%", True, "dim"),
+        ("键准", 6, lambda r: f"{float(r.get('key_accuracy') or 0):.1f}%", True, "dim"),
+    ]
+    if show_extra:
+        columns.append(("打词", 4, daci_text, True, "chord"))
+    if show_keys:
+        columns.append(
+            ("键数", 5, lambda r: str(int(r.get("jianshu") or 0)), True, "dim")
+        )
+
+    fixed = sum(w for _, w, _, _, _ in columns if w) + (len(columns) - 1)
+    title_w = max(8, content_w - fixed)
+
+    def make_line(values: list[str], style: str | None = None) -> Text:
+        line = Text()
+        last = len(columns) - 1
+        for i, (cell, (_, _, _, _, cell_style)) in enumerate(zip(values, columns)):
+            line.append(cell, style=style or cell_style)
+            if i != last:
+                line.append(" ", style=style or cell_style)
+        return line
+
+    header = make_line(
+        [
+            (
+                _fit_right(label, title_w if w is None else w)
+                if right
+                else _fit(label, title_w if w is None else w)
+            )
+            for label, w, _, right, _ in columns
+        ],
         style="label",
     )
     lines: list[RenderableType] = [header]
     if total:
         for i, row in enumerate(state.history[offset : offset + rows]):
-            line = Text()
-            line.append(_fit(str(row.get("started_at", ""))[:16], 16) + " ", style="dim")
-            line.append(_fit(str(row.get("title", "")), title_w) + " ", style="accent2")
-            line.append(f"{float(row.get('speed') or 0):>6.1f} ", style="value")
-            line.append(f"{float(row.get('jijian') or 0):>5.2f} ", style="value")
-            line.append(f"{str(row.get('chords', '—')):>4} ", style="chord")
-            line.append(f"{float(row.get('chord_rate') or 0):>5.1f}% ", style="dim")
-            line.append(f"{float(row.get('key_accuracy') or 0):>5.1f}%", style="dim")
-            lines.append(line)
+            values = []
+            for _, w, getter, right, _ in columns:
+                ww = title_w if w is None else w
+                text = str(getter(row))
+                values.append(_fit_right(text, ww) if right else _fit(text, ww))
+            lines.append(make_line(values))
             state.hits.append(
                 Hit(0, top + 2 + i, width, top + 3 + i, "history_load", offset + i)
             )

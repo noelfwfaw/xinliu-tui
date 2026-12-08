@@ -99,6 +99,28 @@ class RenderTests(unittest.TestCase):
         prompt, attempt = _panel_split(20, 6, cfg)
         self.assertEqual((prompt, attempt), (10, 10))
 
+    def test_history_columns(self):
+        state = make_state()
+        state.history = [
+            {
+                "started_at": "2026-01-01 00:00:00",
+                "title": "历史",
+                "speed": 100.0,
+                "jijian": 2.0,
+                "machang": 1.2,
+                "chords": 3,
+                "chord_rate": 50.0,
+                "key_accuracy": 99.0,
+                "length": 10,
+                "daci": 4,
+                "daci_available": True,
+                "jianshu": 31,
+            }
+        ]
+        text = self.render(state, width=120, height=38, overlay="history")
+        for label in ("速度", "击键", "码长", "字数", "并击", "打词", "键数"):
+            self.assertIn(label, text)
+
     def test_help_screen(self):
         text = self.render(make_state(), overlay="help")
         self.assertIn("统计口径", text)

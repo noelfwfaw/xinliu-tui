@@ -252,6 +252,10 @@ def save_session(
         "text_only": record.get("text_only"),
         "length": record.get("length"),
         "time": record.get("time"),
+        "daci": record.get("daci"),
+        "daci_available": record.get("daci_available"),
+        "jianshu": record.get("jianshu"),
+        "max_combo": record.get("max_combo"),
         "session_file": str(session_path),
     }
     with index_path.open("a", encoding="utf-8") as f:
@@ -284,6 +288,42 @@ def save_session(
     return paths
 
 
+def _enrich_index_entry(entry: dict) -> None:
+    """Fill columns added after older index rows were written."""
+    if (
+        entry.get("daci") is not None
+        and entry.get("jianshu") is not None
+        and entry.get("machang") is not None
+    ):
+        return
+    path = entry.get("session_file")
+    if not path:
+        return
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    for key in ("daci", "daci_available", "jianshu", "max_combo", "machang"):
+        if entry.get(key) is None and data.get(key) is not None:
+            entry[key] = data[key]
+    # Older rows stored 击键/码长 as physical keys. Recompute them from the
+    # recorded strokes so the history matches the current 并击 definition.
+    chord_stats = data.get("chord_stats") or {}
+    strokes = chord_stats.get("strokes")
+    seconds = data.get("time")
+    length = data.get("length")
+    if (
+        not data.get("text_only")
+        and chord_stats.get("available", True)
+        and int(chord_stats.get("chords") or 0) > 0
+        and strokes
+        and seconds
+        and length
+    ):
+        entry["jijian"] = round(float(strokes) / float(seconds), 3)
+        entry["machang"] = round(float(strokes) / float(length), 3)
+
+
 def load_index(cfg: Config, limit: int = 30) -> list[dict]:
     path = cfg.history_dir / "index.jsonl"
     if not path.is_file():
@@ -300,7 +340,10 @@ def load_index(cfg: Config, limit: int = 30) -> list[dict]:
                 continue
     except OSError:
         return []
-    return list(reversed(out))[:limit]
+    rows = list(reversed(out))[:limit]
+    for entry in rows:
+        _enrich_index_entry(entry)
+    return rows
 
 
 def clear_history(cfg: Config) -> None:
