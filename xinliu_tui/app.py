@@ -15,6 +15,7 @@ from rich.console import Console
 from .articles import Article, ArticleLibrary, random_passage
 from .chords import ChordTracker
 from .config import Config, load_saved_window, save_layout
+from .dicts import DEFAULT_DICT_DIR, HintDict, code_hint, discover_dict_files
 from .events import KeyEvent, MouseEvent, ResizeEvent, is_printable_char
 from .history import build_record, load_index, load_totals, save_session
 from .input.base import FakeInput, InputBackend, InputUnavailable
@@ -85,6 +86,13 @@ class App:
         self._rng = random.Random()
         self.web = WebFetcher()
         self.state.history_totals = load_totals(self.cfg)
+        self.dict_dir = (
+            Path(self.cfg.dict_dir) if self.cfg.dict_dir else DEFAULT_DICT_DIR
+        )
+        self.state.dict_dir = str(self.dict_dir)
+        self.state.hint_enabled = self.cfg.hint_enabled
+        self._reload_dict_files()
+        self._load_startup_dict()
         self._quit = False
         self._saved = False
         self._last_render = 0.0
@@ -292,6 +300,7 @@ class App:
                 "f4",
                 "f5",
                 "f6",
+                "f7",
                 "f9",
             ):
                 self._global(ev, now)
@@ -350,6 +359,9 @@ class App:
         if self.state.overlay == "random":
             self._random_key(ev)
             return
+        if self.state.overlay == "dicts":
+            self._dicts_key(ev)
+            return
         if self.state.paused:
             return
         if ev.key in ("shift", "ctrl", "alt", "win", "capslock", "numlock", "menu"):
@@ -376,7 +388,7 @@ class App:
             self._typing_key(ev, now)
 
     def _handle_hook_key(self, ev: KeyEvent, now: float) -> None:
-        if ev.key in ("f1", "f2", "f3", "f4", "f5", "f6", "f9"):
+        if ev.key in ("f1", "f2", "f3", "f4", "f5", "f6", "f7", "f9"):
             if ev.down and not ev.repeat:
                 self._global(ev, now)
             return
@@ -476,7 +488,7 @@ class App:
         if not ev.down or ev.repeat:
             return False
         key = ev.key
-        if key in ("f1", "f2", "f3", "f4", "f5", "f6", "f9"):
+        if key in ("f1", "f2", "f3", "f4", "f5", "f6", "f7", "f9"):
             # The hook and the console can deliver the same function key.
             # Handle the first and ignore the duplicate within 200 ms.
             if now - self._fkey_t.get(key, -99.0) < 0.2:
@@ -508,6 +520,9 @@ class App:
             return True
         if key == "f6":
             self.open_web()
+            return True
+        if key == "f7":
+            self.open_dicts()
             return True
         if key == "f9":
             self.open_random()
@@ -742,6 +757,115 @@ class App:
             source.title[:60],
         )
         self.state.set_message(f"网页随机文段：{len(text)} 字（未保存）")
+
+    def _reload_dict_files(self) -> None:
+        files = [str(p) for p in discover_dict_files(self.dict_dir)]
+        self.state.dict_files = files
+        if self.state.dict_cursor >= len(files):
+            self.state.dict_cursor = max(0, len(files) - 1)
+
+    def _load_startup_dict(self) -> None:
+        files = self.state.dict_files
+        if not files:
+            return
+        selected: str | None = None
+        wanted = self.cfg.hint_dict.strip()
+        if wanted:
+            p = Path(wanted)
+            if p.is_file():
+                selected = str(p)
+            else:
+                q = self.dict_dir / p.name
+                if q.is_file():
+                    selected = str(q)
+        if selected is None:
+            preferred = self.dict_dir / "kongmingmas.txt"
+            if preferred.is_file():
+                selected = str(preferred)
+        if selected is None and len(files) == 1:
+            selected = files[0]
+        if selected is not None:
+            self._load_hint_dict(selected, remember=False)
+
+    def _load_hint_dict(self, path: str, remember: bool = True) -> bool:
+        try:
+            hint = HintDict.load(path)
+        except Exception as exc:  # noqa: BLE001 - show the file error
+            self.state.set_message(f"词库加载失败：{exc}"[:80])
+            return False
+        if not hint.words:
+            self.state.set_message("词库为空")
+            return False
+        self.state.hint_words = hint.words
+        self.state.hint_max_len = hint.max_len
+        self.state.hint_name = hint.name
+        if remember:
+            p = Path(path).resolve()
+            try:
+                p.relative_to(self.dict_dir.resolve())
+                self.cfg.hint_dict = p.name
+            except ValueError:
+                self.cfg.hint_dict = str(p)
+            self.cfg.hint_enabled = self.state.hint_enabled
+            save_layout(self.cfg)
+        self.state.set_message(f"词库：{hint.name}（{len(hint.words)} 词）")
+        self.state._dirty = True
+        return True
+
+    def open_dicts(self) -> None:
+        if self.state.overlay == "dicts":
+            self.state.overlay = None
+            self.state._dirty = True
+            return
+        self._reload_dict_files()
+        if not self.state.dict_files:
+            self.state.set_message(f"词库目录为空：{self.dict_dir}")
+            return
+        cursor = 0
+        for i, path in enumerate(self.state.dict_files):
+            if Path(path).name == self.state.hint_name:
+                cursor = i
+                break
+        self.state.dict_cursor = cursor
+        self.state.overlay = "dicts"
+        self.state._dirty = True
+
+    def _dicts_key(self, ev: KeyEvent) -> None:
+        if not ev.down or ev.repeat:
+            return
+        key = ev.key
+        files = self.state.dict_files
+        if key == "esc":
+            self.state.overlay = None
+        elif key in ("up", "down") and files:
+            step = -1 if key == "up" else 1
+            self.state.dict_cursor = max(
+                0, min(len(files) - 1, self.state.dict_cursor + step)
+            )
+        elif key == "enter" and files:
+            index = self.state.dict_cursor
+            if 0 <= index < len(files):
+                self._load_hint_dict(files[index])
+                self.state.overlay = None
+        elif key == "h":
+            self._toggle_hints()
+        self.state._dirty = True
+
+    def _toggle_hints(self) -> None:
+        self.state.hint_enabled = not self.state.hint_enabled
+        self.cfg.hint_enabled = self.state.hint_enabled
+        save_layout(self.cfg)
+        self.state.set_message(
+            "编码提示：开" if self.state.hint_enabled else "编码提示：关"
+        )
+        self.state._dirty = True
+
+    def _load_dict_at(self, index: int) -> None:
+        files = self.state.dict_files
+        if 0 <= index < len(files):
+            self._load_hint_dict(files[index])
+            self.state.overlay = None
+            self.state._dirty = True
 
     def open_articles(self) -> None:
         if self.state.overlay == "articles":
@@ -995,6 +1119,15 @@ class App:
             self.state.web_url = ""
             self.state.web_status = "已清空链接"
             self.state._dirty = True
+            return
+        if action == "dicts":
+            self.open_dicts()
+            return
+        if action == "dict_load":
+            self._load_dict_at(int(hit.payload))
+            return
+        if action == "hint_toggle":
+            self._toggle_hints()
             return
         if action == "close":
             self.state.overlay = None

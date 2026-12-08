@@ -81,6 +81,13 @@ class AppState:
     web_status: str = ""
     web_busy: bool = False
     random_status: str = ""
+    hint_words: dict = field(default_factory=dict)
+    hint_max_len: int = 1
+    hint_enabled: bool = True
+    hint_name: str = ""
+    dict_files: list = field(default_factory=list)
+    dict_cursor: int = 0
+    dict_dir: str = ""
     article_cursor: int = 0
     article_scroll: int = 0
     chord_offset: int = 0

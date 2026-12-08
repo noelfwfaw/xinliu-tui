@@ -10,3 +10,5 @@ build/
 history/
 snapshots/
 *.log
+dicts/*.txt
+!dicts/sample.txt

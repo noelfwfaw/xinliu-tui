@@ -35,6 +35,9 @@ class Config:
     target_speed: float = 0.0
     segment_chars: int = 320
     random_chars: int = 100
+    hint_dict: str = ""
+    hint_enabled: bool = True
+    dict_dir: str = ""
     # input scheme
     scheme: str = "direct"  # direct | demo | chord
     dict_path: str = ""
@@ -77,6 +80,7 @@ class Config:
         self.stroke_timeout_ms = max(500, min(10000, int(self.stroke_timeout_ms)))
         self.ime_word_gap_ms = max(20, min(1000, int(self.ime_word_gap_ms)))
         self.random_chars = max(20, min(5000, int(self.random_chars)))
+        self.dict_dir = _expand(self.dict_dir) if self.dict_dir else ""
         self.refresh_hz = max(5, min(60, int(self.refresh_hz)))
         self.prompt_rows = max(0, min(80, int(self.prompt_rows)))
         self.input_rows = max(0, min(40, int(self.input_rows)))
@@ -100,6 +104,9 @@ class Config:
             f"ime_word_gap_ms = {self.ime_word_gap_ms}",
             f"segment_chars = {self.segment_chars}",
             f"random_chars = {self.random_chars}",
+            f"hint_dict = {q(self.hint_dict)}",
+            f"hint_enabled = {str(self.hint_enabled).lower()}",
+            f"dict_dir = {q(self.dict_dir)}",
             f"target_speed = {self.target_speed}",
             f"articles_dir = {q(self.articles_dir)}",
             "",
@@ -152,6 +159,10 @@ def load_saved_layout(cfg: Config) -> Config:
         cfg.input_rows = int(data["input_rows"])
     if data.get("random_chars") is not None:
         cfg.random_chars = int(data["random_chars"])
+    if data.get("hint_dict") is not None:
+        cfg.hint_dict = str(data["hint_dict"])
+    if data.get("hint_enabled") is not None:
+        cfg.hint_enabled = bool(data["hint_enabled"])
     return cfg.normalized()
 
 
@@ -176,6 +187,8 @@ def save_layout(
     data["prompt_rows"] = int(cfg.prompt_rows)
     data["input_rows"] = int(cfg.input_rows)
     data["random_chars"] = int(cfg.random_chars)
+    data["hint_dict"] = str(cfg.hint_dict)
+    data["hint_enabled"] = bool(cfg.hint_enabled)
     if window is not None:
         data["window_cols"] = max(20, int(window[0]))
         data["window_rows"] = max(10, int(window[1]))
@@ -206,6 +219,9 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
     cfg.ime_word_gap_ms = int(typing.get("ime_word_gap_ms", cfg.ime_word_gap_ms))
     cfg.segment_chars = int(typing.get("segment_chars", cfg.segment_chars))
     cfg.random_chars = int(typing.get("random_chars", cfg.random_chars))
+    cfg.hint_dict = str(typing.get("hint_dict", cfg.hint_dict))
+    cfg.hint_enabled = bool(typing.get("hint_enabled", cfg.hint_enabled))
+    cfg.dict_dir = str(typing.get("dict_dir", cfg.dict_dir))
     cfg.target_speed = float(typing.get("target_speed", cfg.target_speed))
     cfg.articles_dir = str(typing.get("articles_dir", cfg.articles_dir))
     cfg.theme = str(ui.get("theme", cfg.theme))

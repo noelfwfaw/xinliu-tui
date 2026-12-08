@@ -172,6 +172,31 @@ class RenderTests(unittest.TestCase):
         text = self.render(state, width=120, height=38, overlay="results")
         self.assertIn("总字数 1,234", text)
 
+    def test_hint_title_and_dict_overlay(self):
+        state = make_state()
+        state.segment = "一下"
+        state.session = TypingSession("一下")
+        state.hint_words = {"一下": "y`", "我们": "Uw"}
+        state.hint_max_len = 2
+        state.hint_enabled = True
+        text = self.render(state, width=120, height=34)
+        self.assertIn("编码", text)
+        self.assertIn("一下", text)
+        state.hint_enabled = False
+        text = self.render(state, width=120, height=34)
+        self.assertNotIn("编码", text)
+
+        state.dict_files = ["C:/dicts/kongmingmas.txt"]
+        state.dict_dir = "C:/dicts"
+        state.hint_name = "kongmingmas.txt"
+        state.hint_enabled = True
+        text = self.render(state, width=120, height=34, overlay="dicts")
+        self.assertIn("编码词库", text)
+        self.assertIn("kongmingmas.txt", text)
+        actions = {h.action for h in state.hits}
+        self.assertIn("dict_load", actions)
+        self.assertIn("hint_toggle", actions)
+
     def test_help_screen(self):
         text = self.render(make_state(), overlay="help")
         self.assertIn("统计口径", text)

@@ -77,6 +77,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-span", type=int, help="并击允许的最大按下跨度（毫秒）")
     p.add_argument("--segment-chars", type=int, help="每段最大字数")
     p.add_argument("--random-chars", type=int, metavar="N", help="随机文段目标字数（默认 100）")
+    p.add_argument("--hint-dict", metavar="NAME|PATH", help="编码提示词库文件（dicts/ 下的文件名或路径）")
+    p.add_argument("--no-hints", action="store_true", help="关闭编码提示")
+    p.add_argument("--dict-dir", metavar="DIR", help="编码提示词库目录（默认项目下的 dicts/）")
     p.add_argument("--target-speed", type=float, help="目标速度（字/分），用于成绩行")
     p.add_argument("--data-dir", metavar="DIR", help="历史与配置目录")
     p.add_argument("--no-save", action="store_true", help="不写入历史")
@@ -108,6 +111,12 @@ def _apply_args(cfg: Config, args: argparse.Namespace) -> Config:
         cfg.segment_chars = args.segment_chars
     if args.random_chars is not None:
         cfg.random_chars = args.random_chars
+    if args.hint_dict:
+        cfg.hint_dict = args.hint_dict
+    if args.no_hints:
+        cfg.hint_enabled = False
+    if args.dict_dir:
+        cfg.dict_dir = args.dict_dir
     if args.target_speed is not None:
         cfg.target_speed = args.target_speed
     if args.data_dir:

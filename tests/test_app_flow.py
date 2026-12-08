@@ -324,6 +324,31 @@ class AppFlowTests(unittest.TestCase):
         self.assertIsNone(app.state.overlay)
         self.assertTrue(app.state.article.article_id.startswith("random-"))
 
+    def test_hint_dictionary_loads_from_config(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as td:
+            Path(td, "test.txt").write_text(
+                "一下\ty`\n我们\tUw\n", encoding="utf-8"
+            )
+            cfg = Config(
+                save_history=False, dict_dir=td, hint_dict="test.txt"
+            ).normalized()
+            lib = ArticleLibrary([])
+            art = lib.get("并击演示")
+            console = Console(theme=rich_theme(get_palette(cfg.theme)))
+            app = App(
+                console, cfg, art, art.text, 0, 1, backend=FakeInput(), library=lib
+            )
+            self.assertEqual(app.state.hint_name, "test.txt")
+            self.assertEqual(app.state.hint_words["一下"], "y`")
+            from unittest.mock import patch
+
+            with patch("xinliu_tui.app.save_layout"):
+                app._toggle_hints()
+            self.assertFalse(app.state.hint_enabled)
+
     def test_mouse_toolbar_and_article_browser(self):
         cfg = Config(save_history=False, export_hyper=False).normalized()
         lib = ArticleLibrary([])

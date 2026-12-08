@@ -20,6 +20,9 @@ from rich.cells import cell_len
 from . import __app_name__, __app_name_en__, __tagline__
 from .chords import ChordStats, summarize_hands, hand_balance_best
 from .config import Config
+from .dicts import code_hint
+from pathlib import Path
+
 from .scoring import bar, fmt_ms, fmt_time, grade_line, sparkline
 from .state import AppState, Hit
 
@@ -320,6 +323,16 @@ def _attempt_panel(state: AppState, width: int, height: int) -> Panel:
         title.append("暂停", style="warning")
     else:
         title.append("Esc退出 · Tab重打", style="dim")
+    if state.hint_enabled and state.hint_words:
+        hint = code_hint(
+            state.segment,
+            state.session.pos,
+            state.hint_words,
+            state.hint_max_len,
+        )
+        if hint is not None:
+            title.append("  ·  编码 ", style="label")
+            title.append(f"{hint.word} {hint.code}", style="chord")
     return Panel(
         Group(*body),
         title=title,
@@ -433,7 +446,7 @@ def _rhythm_panel(state: AppState) -> Panel:
 
 
 def _tool_buttons(state: AppState) -> list[tuple[str, str]]:
-    if state.overlay in ("help", "history", "articles", "chords", "random", "web"):
+    if state.overlay in ("help", "history", "articles", "chords", "random", "web", "dicts"):
         return [("返回", "close"), ("帮助", "help"), ("文章", "articles"), ("退出", "quit")]
     if state.overlay == "results":
         return [
@@ -441,6 +454,7 @@ def _tool_buttons(state: AppState) -> list[tuple[str, str]]:
             ("下段", "advance"),
             ("随机", "random_web"),
             ("网络", "web"),
+            ("词库", "dicts"),
             ("历史", "history"),
             ("文章", "articles"),
             ("保存", "save"),
@@ -452,6 +466,11 @@ def _tool_buttons(state: AppState) -> list[tuple[str, str]]:
         ("文章", "articles"),
         ("随机", "random_web"),
         ("网络", "web"),
+        ("词库", "dicts"),
+        (
+            "提示:开" if state.hint_enabled else "提示:关",
+            "hint_toggle",
+        ),
         ("重打", "restart"),
         ("继续" if state.paused else "暂停", "pause"),
         ("保存", "save"),
@@ -769,6 +788,7 @@ def _help_panel() -> Panel:
         ("F5", "随机联网抽一段"),
         ("F9", "随机字数设置"),
         ("F6", "网络文章（粘贴链接抓取，仅本次内存）"),
+        ("F7", "编码词库 / 提示开关"),
         ("Ctrl+P", "暂停 / 继续"),
         ("Ctrl+↑/↓", "调整跟打框 / 输入框高度"),
         ("Ctrl+S", "保存本次成绩"),
@@ -928,6 +948,72 @@ def _random_panel(state: AppState, top: int, width: int) -> Panel:
     return Panel(
         Group(*lines),
         title=Text("随机文段", style="title"),
+        border_style="accent",
+        box=box.ROUNDED,
+        padding=(0, 1),
+    )
+
+
+def _dicts_panel(state: AppState, top: int, width: int, height: int) -> Panel:
+    files = state.dict_files
+    rows = max(1, height - 6)
+    if files:
+        cursor = max(0, min(state.dict_cursor, len(files) - 1))
+        start = max(0, min(cursor - rows // 2, len(files) - rows))
+    else:
+        cursor = 0
+        start = 0
+    lines: list[RenderableType] = []
+    directory = Text()
+    directory.append("目录  ", style="label")
+    directory.append(str(state.dict_dir) if hasattr(state, "dict_dir") else "", style="dim")
+    lines.append(directory)
+
+    actions = Text()
+    actions.append(" ")
+    x = 2
+    hint_label = f"提示：{'开' if state.hint_enabled else '关'}"
+    for label, action in ((hint_label, "hint_toggle"), ("返回", "close")):
+        cell = f"[ {label} ]"
+        w = cell_len(cell)
+        actions.append(cell, style="button")
+        state.hits.append(Hit(x, top + 2, x + w, top + 3, action))
+        x += w + 2
+        actions.append("  ")
+    current = state.hint_name or "未选择"
+    actions.append(f"当前词库  {current}", style="dim")
+    lines.append(actions)
+    lines.append(Text(""))
+
+    if files:
+        for i in range(start, min(len(files), start + rows)):
+            path = files[i]
+            name = path.replace("\\", "/").rsplit("/", 1)[-1]
+            mark = "● " if i == cursor else "  "
+            line = Text()
+            line.append(mark, style="accent" if i == cursor else "dim")
+            line.append(name, style="value" if i == cursor else "accent2")
+            try:
+                size = Path(path).stat().st_size
+                line.append(f"  {size / 1024:.1f} KB", style="dim")
+            except OSError:
+                pass
+            lines.append(line)
+            state.hits.append(
+                Hit(0, top + 4 + (i - start), width, top + 5 + (i - start), "dict_load", i)
+            )
+    else:
+        lines.append(Text("词库目录里还没有 .txt 文件", style="warning"))
+    lines.append(Text(""))
+    lines.append(
+        Text("↑/↓ 选择 · Enter 载入 · H 开关编码提示 · Esc 返回", style="dim")
+    )
+    lines.append(
+        Text("格式：词<TAB>编码，例如 “一下<TAB>y`”", style="dim")
+    )
+    return Panel(
+        Group(*lines),
+        title=Text("编码词库", style="title"),
         border_style="accent",
         box=box.ROUNDED,
         padding=(0, 1),
@@ -1234,6 +1320,9 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
         return root
     if state.overlay == "web":
         body.update(_web_panel(state, body_top, width))
+        return root
+    if state.overlay == "dicts":
+        body.update(_dicts_panel(state, body_top, width, body_height))
         return root
     if state.overlay == "chords":
         body.update(_chord_panel(state, body_height))
