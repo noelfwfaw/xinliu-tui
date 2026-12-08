@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 import json
 import logging
+import os
 from pathlib import Path
 import time
 
@@ -12,7 +13,7 @@ from rich.console import Console
 
 from .articles import Article, ArticleLibrary
 from .chords import ChordTracker
-from .config import Config, save_layout
+from .config import Config, load_saved_window, save_layout
 from .events import KeyEvent, MouseEvent, ResizeEvent, is_printable_char
 from .history import build_record, load_index, save_session
 from .input.base import FakeInput, InputBackend, InputUnavailable
@@ -85,6 +86,7 @@ class App:
         self._pending_height = 0
         self._last_click_t = 0.0
         self._last_click_xy = (-1, -1)
+        self._last_saved_size: tuple[int, int] | None = None
 
     # -- public --------------------------------------------------------
     def run(self) -> None:
@@ -104,6 +106,21 @@ class App:
                     "键位 hook 启动失败，将退化为文本模式（无并击数据）", 8.0
                 )
                 self.log.warning("keyboard hook failed: %s", self.hook.error)
+        saved_window = load_saved_window()
+        if (
+            saved_window is not None
+            and not os.environ.get("WT_SESSION")
+            and hasattr(self.backend, "restore_size")
+        ):
+            if self.backend.size() != saved_window:
+                if self.backend.restore_size(*saved_window):
+                    self.log.info(
+                        "restored window size %sx%s", *saved_window
+                    )
+                else:
+                    self.log.info(
+                        "could not restore window size %sx%s", *saved_window
+                    )
         width, height = self.backend.size()
         self._pending_width, self._pending_height = width, height
         self.log.info(
@@ -191,6 +208,14 @@ class App:
                     screen.update(layout, self._pending_width, self._pending_height)
         finally:
             try:
+                if self._pending_width and self._pending_height:
+                    save_layout(
+                        self.cfg,
+                        (self._pending_width, self._pending_height),
+                    )
+            except Exception:
+                pass
+            try:
                 if self.hook is not None:
                     self.hook.stop()
             finally:
@@ -208,6 +233,9 @@ class App:
         if isinstance(ev, ResizeEvent):
             self._pending_width = ev.width
             self._pending_height = ev.height
+            if (ev.width, ev.height) != self._last_saved_size:
+                self._last_saved_size = (ev.width, ev.height)
+                save_layout(self.cfg, self._last_saved_size)
             self.state._dirty = True
             return
         if isinstance(ev, MouseEvent):

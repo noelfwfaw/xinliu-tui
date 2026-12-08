@@ -154,6 +154,42 @@ _k32.GetConsoleScreenBufferInfo.argtypes = [
     ctypes.POINTER(CONSOLE_SCREEN_BUFFER_INFO),
 ]
 _k32.GetConsoleScreenBufferInfo.restype = wintypes.BOOL
+_k32.SetConsoleScreenBufferSize.argtypes = [wintypes.HANDLE, COORD]
+_k32.SetConsoleScreenBufferSize.restype = wintypes.BOOL
+_k32.SetConsoleWindowInfo.argtypes = [
+    wintypes.HANDLE,
+    wintypes.BOOL,
+    ctypes.POINTER(SMALL_RECT),
+]
+_k32.SetConsoleWindowInfo.restype = wintypes.BOOL
+
+
+def restore_console_size(cols: int, rows: int) -> bool:
+    """Best-effort resize of the console/terminal window to a remembered size.
+
+    Works in conhost and in current Windows Terminal builds: the buffer is
+    enlarged first, then the visible window is set.  If the host refuses
+    (e.g. the requested size exceeds the screen), the caller keeps the
+    current size.
+    """
+    cols = max(20, min(400, int(cols)))
+    rows = max(10, min(200, int(rows)))
+    # In Windows Terminal, SetConsoleWindowInfo changes the ConPTY buffer but
+    # does not reliably resize the host window, which clips the UI. The
+    # launcher passes the remembered size to `wt --size` instead.
+    if os.environ.get("WT_SESSION"):
+        return False
+    h = _k32.GetStdHandle(STD_OUTPUT_HANDLE)
+    info = CONSOLE_SCREEN_BUFFER_INFO()
+    if not _k32.GetConsoleScreenBufferInfo(h, ctypes.byref(info)):
+        return False
+    buf_w = max(int(info.dwSize.X), cols)
+    buf_h = max(int(info.dwSize.Y), rows)
+    _k32.SetConsoleScreenBufferSize(h, COORD(buf_w, buf_h))
+    rect = SMALL_RECT(0, 0, cols - 1, rows - 1)
+    if not _k32.SetConsoleWindowInfo(h, True, ctypes.byref(rect)):
+        return False
+    return True
 
 
 def enable_vt_output() -> bool:
@@ -446,6 +482,13 @@ class WindowsConsoleInput(InputBackend):
             alt=alt,
             injected=injected,
         )
+
+    def restore_size(self, cols: int, rows: int) -> bool:
+        if not restore_console_size(cols, rows):
+            return False
+        self._size = _console_size()
+        self._resized = False
+        return True
 
     def size(self) -> tuple[int, int]:
         if not self._resized:

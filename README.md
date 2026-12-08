@@ -21,9 +21,10 @@
 
 | 模块 | 内容 |
 | --- | --- |
-| 跟打区 | 大字提示、当前字高亮、已打对/打错着色、自动滚动、进度条 |
+| 跟打区 | 大字提示、当前字高亮、已打对/打错着色、自动滚动 |
 | 输入区 | 独立显示当前行输入、光标、错误字符；码表模式显示编码缓冲与候选 |
-| 指标条 | 速度、击键、键准、码长、连击、并击、并击率、均击、峰击、键数、打词、打词率 |
+| 指标条 | 底部紧凑条：速度、击键、码长、键准、连击、并击、并击率、峰击、键数、打词 |
+| 布局记忆 | 拖分隔线或 `Ctrl+↑/↓` 调框高；窗口大小和框高自动记住 |
 | 并击侧栏 | 最近一击的键位、跨度、按住时间、左右手、码/上屏；一键~五键分布；速度/击键 sparkline；键法比例 |
 | 并击明细 | 汇总指标、键数分布、最近击、键位热力（当前击高亮） |
 | 外接速录宝 | 速录宝负责上屏文本；hook 记录物理并击；连续上屏的多字词组自动计入打词 |
@@ -290,7 +291,18 @@ TUI 本身不能改终端字体——字体由终端决定。Windows Terminal：
 
 **跟打框 / 输入框太小或太大？**
 
-可以直接在 TUI 里调：**拖动两框之间的分隔线**，或按 `Ctrl+↑` / `Ctrl+↓`。松手/松键后会自动记住，写在 `~/.xinliu-tui/layout.json`。
+可以直接在 TUI 里调：**拖动两框之间的分隔线**，或按 `Ctrl+↑` / `Ctrl+↓`。松手/松键后会自动记住，连同窗口大小一起写在 `~/.xinliu-tui/layout.json`：
+
+```json
+{
+  "prompt_rows": 10,
+  "input_rows": 12,
+  "window_cols": 140,
+  "window_rows": 40
+}
+```
+
+下次启动会先恢复窗口大小，再按记住的框高排版。想恢复默认，删掉这个文件即可。桌面快捷方式已经改成调用 `scripts/wt_launch.py`，所以窗口大小也会一起恢复。
 
 也可以固定启动值：
 
@@ -298,9 +310,9 @@ TUI 本身不能改终端字体——字体由终端决定。Windows Terminal：
 xinliu --prompt-rows 14 --input-rows 10
 ```
 
-或写进 `~/.xinliu-tui/config.toml` 的 `[ui]`：`prompt_rows = 14`、`input_rows = 10`。设为 `0` 恢复自动；想清除 TUI 里记住的高度，删掉 `layout.json` 即可。文章太长时也可以用 `--segment-chars` 减少每段字数。
+或写进 `~/.xinliu-tui/config.toml` 的 `[ui]`：`prompt_rows = 14`、`input_rows = 10`。设为 `0` 恢复自动。文章太长时也可以用 `--segment-chars` 减少每段字数。
 
-TUI 本身不能改**终端窗口**的宽高，那由 Windows Terminal 决定：拖窗口边框，或在 profile 里设 `initialCols` / `initialRows`。`--width/--height` 只用于 `--simulate` 截图，不影响实时界面。
+窗口大小也会记住：桌面快捷方式通过 `scripts/wt_launch.py` 读取 `~/.xinliu-tui/layout.json`，用 `wt --size <列>,<行>` 开窗，所以在 Windows Terminal 里下次启动会回到上次的大小；在 conhost 里程序自己用控制台 API 恢复。启动后拖窗口边框，新尺寸会写回 `layout.json`。直接运行 `xinliu.cmd` 不会改变当前窗口大小。注意 Windows Terminal 的窗口尺寸是整窗的，会影响同一窗口里的其他标签页。`--width/--height` 只用于 `--simulate` 截图。
 
 **页面一直闪？**
 

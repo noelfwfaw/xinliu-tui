@@ -130,14 +130,19 @@ class Config:
         return p
 
 
-def load_saved_layout(cfg: Config) -> Config:
-    """Apply panel heights remembered from in-TUI resizing."""
+def _read_layout() -> dict:
     if not LAYOUT_FILE.is_file():
-        return cfg
+        return {}
     try:
         data = json.loads(LAYOUT_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return cfg
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def load_saved_layout(cfg: Config) -> Config:
+    """Apply panel heights remembered from in-TUI resizing."""
+    data = _read_layout()
     if data.get("prompt_rows") is not None:
         cfg.prompt_rows = int(data["prompt_rows"])
     if data.get("input_rows") is not None:
@@ -145,16 +150,32 @@ def load_saved_layout(cfg: Config) -> Config:
     return cfg.normalized()
 
 
-def save_layout(cfg: Config) -> Path:
-    """Remember panel heights adjusted inside the TUI."""
+def load_saved_window() -> tuple[int, int] | None:
+    """Return the last terminal size remembered in layout.json."""
+    data = _read_layout()
+    try:
+        cols = int(data["window_cols"])
+        rows = int(data["window_rows"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if cols < 20 or rows < 10:
+        return None
+    return cols, rows
+
+
+def save_layout(
+    cfg: Config, window: tuple[int, int] | None = None
+) -> Path:
+    """Remember panel and window sizes adjusted inside the TUI."""
+    data = _read_layout()
+    data["prompt_rows"] = int(cfg.prompt_rows)
+    data["input_rows"] = int(cfg.input_rows)
+    if window is not None:
+        data["window_cols"] = max(20, int(window[0]))
+        data["window_rows"] = max(10, int(window[1]))
     LAYOUT_FILE.parent.mkdir(parents=True, exist_ok=True)
     LAYOUT_FILE.write_text(
-        json.dumps(
-            {"prompt_rows": cfg.prompt_rows, "input_rows": cfg.input_rows},
-            ensure_ascii=False,
-            indent=2,
-        )
-        + "\n",
+        json.dumps(data, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
     return LAYOUT_FILE

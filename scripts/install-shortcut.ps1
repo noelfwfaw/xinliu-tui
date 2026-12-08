@@ -7,10 +7,10 @@
 # -SulubaoRoot creates an external-IME shortcut (速录宝 does the typing; the
 # TUI reads its dictionary for 打词 and uses a keyboard hook for 并击 data).
 #
-# The shortcut runs xinliu.cmd in this repository, so the project does not
-# need to be globally installed. If .venv\Scripts\python.exe exists, the
-# launcher uses it automatically. With -SulubaoRoot, a second shortcut opens
-# directly in the built-in chord/code-table mode.
+# The shortcut runs scripts\wt_launch.py through pythonw.exe.  The launcher
+# reads ~/.xinliu-tui/layout.json and opens Windows Terminal at the remembered
+# window size, so resizing the window is preserved across launches.
+# With -SulubaoRoot, a second shortcut opens the external-IME mode.
 
 param(
     [string]$SulubaoRoot = ""
@@ -26,9 +26,18 @@ if (-not (Test-Path -LiteralPath $launcher)) {
 
 $python = (Get-Command python -ErrorAction SilentlyContinue)
 $icon = if ($python -and $python.Source) { "$($python.Source),0" } else { "$env:ComSpec,0" }
+$pythonw = if ($python -and $python.Source) {
+    Join-Path (Split-Path $python.Source) "pythonw.exe"
+} else { "" }
+$launchScript = Join-Path $root "scripts\wt_launch.py"
+$useLauncher = (
+    $pythonw -and
+    (Test-Path -LiteralPath $pythonw) -and
+    (Test-Path -LiteralPath $launchScript)
+)
 
-# Prefer Windows Terminal when available: it handles the line-diff ANSI
-# renderer and alternate screen more smoothly than legacy conhost.
+# Prefer the Python launcher: it reads the remembered window size and asks
+# Windows Terminal to open at that size. Fall back to xinliu.cmd.
 $wt = (Get-Command wt.exe -ErrorAction SilentlyContinue)
 $useWt = ($null -ne $wt -and $wt.Source)
 
@@ -49,7 +58,11 @@ function New-XinLiuShortcut {
     }
     $path = Join-Path $Directory $Name
     $shortcut = $shell.CreateShortcut($path)
-    if ($useWt) {
+    if ($useLauncher) {
+        $shortcut.TargetPath = $pythonw
+        $shortcut.Arguments = "`"$launchScript`""
+    }
+    elseif ($useWt) {
         $shortcut.TargetPath = $wt.Source
         $shortcut.Arguments = "-d `"$root`" cmd.exe /c `"`"$launcher`"`""
     }
@@ -86,11 +99,14 @@ if ($SulubaoRoot) {
         )
         $path = Join-Path $Directory $Name
         $shortcut = $shell.CreateShortcut($path)
-        # Target the batch launcher directly; Windows passes the quoted args.
-        $shortcut.TargetPath = $launcher
-        # External IME mode: 速录宝 owns the text input, the TUI records
-        # physical keys through the low-level hook and words through its dict.
-        $shortcut.Arguments = "--debug --sulubao `"$SulubaoRoot`""
+        if ($useLauncher) {
+            $shortcut.TargetPath = $pythonw
+            $shortcut.Arguments = "`"$launchScript`" --debug --sulubao `"$SulubaoRoot`""
+        }
+        else {
+            $shortcut.TargetPath = $launcher
+            $shortcut.Arguments = "--debug --sulubao `"$SulubaoRoot`""
+        }
         $shortcut.WorkingDirectory = $root
         $shortcut.WindowStyle = 1
         $shortcut.Description = "XinLiu TUI - external Sulubao input"
