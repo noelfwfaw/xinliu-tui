@@ -236,6 +236,27 @@ class RenderTests(unittest.TestCase):
             [span.style for span in text.spans], ["correct", "correct"]
         )
 
+    def test_prompt_selection_highlight_and_geometry(self):
+        state = make_state()
+        text = self.render(state, width=120, height=38)
+        self.assertIn("拖动选字", text)
+        self.assertTrue(state.prompt_geom["rows"])
+        state.selection_anchor = 0
+        state.selection_focus = 2
+        selected = _prompt_text(
+            state,
+            0,
+            3,
+            40,
+            prefix=False,
+            is_current=False,
+            selection=state.selection_range(),
+        )
+        self.assertEqual(
+            [span.style for span in selected.spans],
+            ["selected", "selected", "selected"],
+        )
+
     def test_history_strip_and_detail(self):
         state = make_state()
         state.history = [

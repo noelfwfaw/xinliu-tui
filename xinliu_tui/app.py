@@ -11,9 +11,11 @@ import random
 import time
 
 from rich.console import Console
+from rich.cells import cell_len
 
 from .articles import Article, ArticleLibrary, random_passage
 from .chords import ChordTracker
+from .clipboard import copy_text
 from .config import Config, load_saved_window, save_layout
 from .dicts import DEFAULT_DICT_DIR, HintDict, code_hint, discover_dict_files
 from .events import KeyEvent, MouseEvent, ResizeEvent, is_printable_char
@@ -307,11 +309,22 @@ class App:
             ):
                 self._global(ev, now)
                 return
+            if ev.down and ev.ctrl and ev.key in ("c", "v"):
+                self._global(ev, now)
+                return
             if (
                 self.state.overlay is None
                 and not self.state.paused
                 and not self.state.finished
             ):
+                if (
+                    ev.down
+                    and not ev.ctrl
+                    and not ev.alt
+                    and self.state.selection_range() is not None
+                ):
+                    self.state.clear_selection()
+                    self.state._dirty = True
                 self._handle_hook_key(ev, now)
             return
         if self.state.overlay == "web":
@@ -347,6 +360,14 @@ class App:
             self.state.ime_warning = False
         if self._global(ev, now):
             return
+        if (
+            ev.down
+            and not ev.ctrl
+            and not ev.alt
+            and self.state.selection_range() is not None
+        ):
+            self.state.clear_selection()
+            self.state._dirty = True
         if self.state.finished and self.state.overlay is None:
             # Keep the finished text stable; F2/Tab/Ctrl+R still work above.
             return
@@ -450,6 +471,9 @@ class App:
     def _handle_ime_text(self, ev: KeyEvent, now: float) -> None:
         if not ev.down or not ev.char or not is_printable_char(ev.char):
             return
+        if self.state.selection_range() is not None:
+            self.state.clear_selection()
+            self.state._dirty = True
         if not self._ime_visual_start or ev.t - self._ime_visual_last > 0.12:
             self._ime_visual_start = ev.t
         self._ime_visual_last = ev.t
@@ -499,7 +523,21 @@ class App:
             if now - self._fkey_t.get(key, -99.0) < 0.2:
                 return True
             self._fkey_t[key] = now
+        selection = self.state.selection_range()
+        if ev.ctrl and key in ("c", "v"):
+            if selection is not None:
+                self._copy_selection()
+            elif key == "v":
+                self.state.set_message("先拖动选择跟打区的字词，再按 Ctrl+V 复制")
+            else:
+                self.request_quit()
+            return True
         if key == "esc":
+            if self.state.overlay is None and selection is not None:
+                self.state.clear_selection()
+                self.state.set_message("已取消选择")
+                self.state._dirty = True
+                return True
             if self.state.overlay == "results":
                 self.request_quit()
             elif self.state.overlay is not None:
@@ -980,6 +1018,47 @@ class App:
         self.state._dirty = True
 
     # -- mouse ---------------------------------------------------------
+    def _prompt_char_at(self, x: int, y: int) -> int | None:
+        """Map a screen cell inside the prompt panel to a segment index."""
+        geom = self.state.prompt_geom
+        if not geom:
+            return None
+        rows = geom.get("rows") or []
+        row = y - int(geom.get("row_y0", -1))
+        if row < 0 or row >= len(rows):
+            return None
+        span = rows[row]
+        if span is None:
+            return None
+        start, end = span
+        if start >= end:
+            return start
+        offset = x - int(geom.get("text_x", 0))
+        if offset < 0:
+            return start
+        used = 0
+        text = self.state.segment
+        for i in range(start, min(end, len(text))):
+            shown = "·" if text[i] == " " else text[i]
+            width = max(1, cell_len(shown))
+            if offset < used + width:
+                return i
+            used += width
+        return min(end, len(text)) - 1
+
+    def _copy_selection(self) -> bool:
+        selection = self.state.selection_range()
+        if selection is None:
+            self.state.set_message("先拖动选择跟打区的字词")
+            return False
+        start, end = selection
+        text = self.state.segment[start:end]
+        if copy_text(text):
+            self.state.set_message(f"已复制 {len(text)} 字到剪贴板")
+            return True
+        self.state.set_message("复制失败：无法访问剪贴板")
+        return False
+
     def _mouse(self, ev: MouseEvent, now: float) -> None:
         if ev.action != "move":
             self.log.debug(
@@ -1014,6 +1093,11 @@ class App:
         if ev.action == "move":
             if self.state.dragging_divider:
                 self._drag_split(ev.y)
+            elif self.state.selecting:
+                index = self._prompt_char_at(ev.x, ev.y)
+                if index is not None and index != self.state.selection_focus:
+                    self.state.selection_focus = index
+                    self.state._dirty = True
             return
         if ev.action == "up":
             if self.state.dragging_divider:
@@ -1024,6 +1108,18 @@ class App:
                     f"输入框 {self.state.divider_body_h - self.state.divider_prompt_h} 行"
                 )
                 self.state._dirty = True
+            elif self.state.selecting:
+                self.state.selecting = False
+                if self.state.selection_range() is None:
+                    # A plain click (no drag) keeps the old click-to-recenter.
+                    self.state.clear_selection()
+                    if self.state.prompt_scroll:
+                        self.state.prompt_scroll = 0
+                        self.state._dirty = True
+                else:
+                    self.state.set_message(
+                        f"已选 {self.state.selection_range()[1] - self.state.selection_range()[0]} 字 · Ctrl+C / Ctrl+V 复制"
+                    )
             return
         if ev.action != "down" or ev.button != "left":
             return
@@ -1037,6 +1133,17 @@ class App:
             return
         self._last_click_t = now
         self._last_click_xy = (ev.x, ev.y)
+        if self.state.overlay is None and not self.state.paused:
+            index = self._prompt_char_at(ev.x, ev.y)
+            if index is not None:
+                self.state.selection_anchor = index
+                self.state.selection_focus = index
+                self.state.selecting = True
+                self.state._dirty = True
+                return
+        if self.state.selection_anchor is not None:
+            self.state.clear_selection()
+            self.state._dirty = True
         hit = self._hit_at(ev.x, ev.y)
         self.log.debug(
             "mouse hit=%s action=%s x=%s y=%s",

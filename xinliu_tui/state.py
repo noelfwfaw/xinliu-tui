@@ -68,6 +68,10 @@ class AppState:
     )
     raw_events: list[KeyEvent] = field(default_factory=list)
     hits: list[Hit] = field(default_factory=list)
+    prompt_geom: dict = field(default_factory=dict)
+    selection_anchor: int | None = None
+    selection_focus: int | None = None
+    selecting: bool = False
     prompt_scroll: int = 0
     divider_body_h: int = 0
     divider_prompt_h: int = 0
@@ -133,6 +137,24 @@ class AppState:
             return self.message
         return ""
 
+    def selection_range(self) -> tuple[int, int] | None:
+        if self.selection_anchor is None or self.selection_focus is None:
+            return None
+        a, b = self.selection_anchor, self.selection_focus
+        if a > b:
+            a, b = b, a
+        if a == b:
+            return None
+        limit = len(self.segment)
+        a = max(0, min(a, limit))
+        b = max(0, min(b + 1, limit))
+        return (a, b) if b > a else None
+
+    def clear_selection(self) -> None:
+        self.selection_anchor = None
+        self.selection_focus = None
+        self.selecting = False
+
     def refresh_stats(self) -> None:
         self.stats = ChordStats.compute(
             self.tracker.completed,
@@ -193,6 +215,9 @@ class AppState:
         self.pause_started = None
         self.pause_total = 0.0
         self.prompt_scroll = 0
+        self.selection_anchor = None
+        self.selection_focus = None
+        self.selecting = False
         self.history_offset = 0
         self.article_cursor = 0
         self.article_scroll = 0

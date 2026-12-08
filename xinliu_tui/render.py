@@ -109,6 +109,7 @@ def _prompt_text(
     prefix: bool,
     is_current: bool,
     word_styles: dict[int, str] | None = None,
+    selection: tuple[int, int] | None = None,
 ) -> Text:
     target = state.segment
     typed = state.session.typed
@@ -119,7 +120,9 @@ def _prompt_text(
     for i in range(start, end):
         ch = target[i]
         shown = "·" if ch == " " else ch
-        if i < len(typed):
+        if selection is not None and selection[0] <= i < selection[1]:
+            style = "selected"
+        elif i < len(typed):
             if typed[i] == ch:
                 style = "correct"
             else:
@@ -259,7 +262,9 @@ def _metrics(state: AppState, width: int) -> RenderableType:
     return table
 
 
-def _prompt_panel(state: AppState, width: int, height: int) -> Panel:
+def _prompt_panel(
+    state: AppState, width: int, height: int, top: int = 1, left: int = 0
+) -> Panel:
     content_width = max(12, width - 4)
     # Reserve one cell for the current-line marker.
     lines = wrap_positions(state.segment, content_width - 2)
@@ -272,15 +277,19 @@ def _prompt_panel(state: AppState, width: int, height: int) -> Panel:
     if end_line - start_line < max_lines:
         start_line = max(0, end_line - max_lines)
     texts: list[RenderableType] = []
+    rows: list[tuple[int, int] | None] = []
     word_styles: dict[int, str] = {}
+    selection = state.selection_range()
     if state.hint_words:
         word_styles = word_color_styles(
             state.segment, state.hint_words, state.hint_max_len
         )
     if start_line > 0:
         texts.append(Text("  …", style="dim"))
+        rows.append(None)
     for li in range(start_line, end_line):
         a, b = lines[li]
+        rows.append((a, b))
         texts.append(
             _prompt_text(
                 state,
@@ -290,16 +299,30 @@ def _prompt_panel(state: AppState, width: int, height: int) -> Panel:
                 prefix=True,
                 is_current=(li == cur),
                 word_styles=word_styles,
+                selection=selection,
             )
         )
     if end_line < len(lines):
         texts.append(Text("  …", style="dim"))
+        rows.append(None)
     if not texts:
         texts.append(Text("（无文本）", style="dim"))
+    state.prompt_geom = {
+        "top": top,
+        "left": left,
+        "height": height,
+        "width": width,
+        "row_y0": top + 1,
+        "text_x": left + 4,  # border + horizontal padding + two-cell marker
+        "rows": rows,
+        "line_cells": max(1, content_width - 2),
+    }
     title = Text()
     title.append("跟打", style="title")
     title.append("  ")
     title.append(state.article.category or "练习", style="dim")
+    if width >= 80:
+        title.append("   拖动选字 · Ctrl+C / Ctrl+V 复制", style="dim")
     body = Group(*texts)
     return Panel(
         body,
@@ -811,8 +834,9 @@ def _help_panel() -> Panel:
         ("Ctrl+P", "暂停 / 继续"),
         ("Ctrl+↑/↓", "调整跟打框 / 输入框高度"),
         ("Ctrl+S", "保存本次成绩"),
+        ("Ctrl+C / Ctrl+V", "复制跟打区里拖动选中的字词"),
         ("Ctrl+Q", "直接退出"),
-        ("鼠标", "点底部按钮；拖分隔线调高度；点底部历史行看详情；F3 里点行重打、点行尾详情；滚轮翻页"),
+        ("鼠标", "点底部按钮；拖动跟打区选字；拖分隔线调高度；点底部历史行看详情；F3 里点行重打、点行尾详情；滚轮翻页"),
         ("Space", "内置码表：提交候选"),
         ("1-9", "内置码表：选择候选"),
         ("Backspace", "删字 / 删编码"),
@@ -1620,7 +1644,9 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
             Layout(name="attempt", size=attempt_h),
         )
         main_w = width - side_w
-        main["prompt"].update(_prompt_panel(state, main_w, prompt_h))
+        main["prompt"].update(
+            _prompt_panel(state, main_w, prompt_h, body_top, 0)
+        )
         main["attempt"].update(_attempt_panel(state, main_w, attempt_h))
         state.hits.append(Hit(0, body_top, main_w, body_top + prompt_h, "recenter"))
         state.hits.append(
@@ -1678,7 +1704,9 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
             Layout(name="prompt", size=prompt_h),
             Layout(name="attempt", size=attempt_h),
         )
-        body["prompt"].update(_prompt_panel(state, width, prompt_h))
+        body["prompt"].update(
+            _prompt_panel(state, width, prompt_h, body_top, 0)
+        )
         body["attempt"].update(_attempt_panel(state, width, attempt_h))
         state.hits.append(Hit(0, body_top, width, body_top + prompt_h, "recenter"))
         state.divider_body_h = prompt_h + attempt_h

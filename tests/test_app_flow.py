@@ -227,6 +227,40 @@ class AppFlowTests(unittest.TestCase):
             self.assertEqual(app.state.overlay, "detail")
             self.assertEqual(app.state.history_detail["title"], "旧成绩")
 
+    def test_prompt_drag_selection_and_ctrl_v_copy(self):
+        from unittest.mock import patch
+
+        cfg = Config(save_history=False, export_hyper=False).normalized()
+        lib = ArticleLibrary([])
+        art = Article("选字", "abc def")
+        console = Console(theme=rich_theme(get_palette(cfg.theme)))
+        app = App(
+            console,
+            cfg,
+            art,
+            art.text,
+            0,
+            1,
+            backend=FakeInput(),
+            library=lib,
+        )
+        build_layout(app.state, 120, 29)
+        geom = app.state.prompt_geom
+        x0 = geom["text_x"]
+        y0 = geom["row_y0"]
+        app.handle(MouseEvent(1.0, x0, y0, "down"), 1.0)
+        app.handle(MouseEvent(1.1, x0 + 2, y0, "move"), 1.1)
+        app.handle(MouseEvent(1.2, x0 + 2, y0, "up"), 1.2)
+        self.assertEqual(app.state.selection_range(), (0, 3))
+
+        with patch("xinliu_tui.app.copy_text", return_value=True) as copy:
+            app.handle(
+                KeyEvent(2, 2.0, True, 0x56, 0, "\x16", "v", ctrl=True),
+                2.0,
+            )
+            copy.assert_called_once_with("abc")
+        self.assertFalse(app._quit)
+
     def test_ctrl_arrows_resize_panels(self):
         from unittest.mock import patch
 
