@@ -36,6 +36,12 @@ class WebExtractTests(unittest.TestCase):
         self.assertEqual(title, "")
         self.assertEqual(body, "一段纯文本 第二行")
 
+    def test_middle_dots_are_removed(self):
+        _, body = html_to_text("<p>甲·乙・丙‧丁∙戊⋅己</p>")
+        for dot in "·•・‧∙⋅":
+            self.assertNotIn(dot, body)
+        self.assertEqual(body, "甲 乙 丙 丁 戊 己")
+
     def test_fetch_from_local_http(self):
         with tempfile.TemporaryDirectory() as td:
             Path(td, "index.html").write_text(

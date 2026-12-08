@@ -51,6 +51,14 @@ _BLOCK_TAGS = {
     "br",
 }
 _SKIP_TAGS = {"script", "style", "noscript", "svg", "nav", "footer", "form"}
+_MIDDLE_DOTS = "·•・‧∙⋅"
+
+
+def clean_web_text(text: str) -> str:
+    """Drop separator dots that are awkward to type, keeping word breaks."""
+    for char in _MIDDLE_DOTS:
+        text = text.replace(char, " ")
+    return normalize_text(text)
 
 
 class _TextParser(HTMLParser):
@@ -111,14 +119,14 @@ def html_to_text(source: str) -> tuple[str, str]:
     parser = _TextParser()
     parser.feed(source)
     parser.close()
-    title = normalize_text(parser.title)
+    title = clean_web_text(parser.title)
     # Prefer real <p> paragraphs (article body) over navigation/boilerplate.
     blocks = (
         parser.p_blocks
         if sum(len(b) for b in parser.p_blocks) >= 80
         else parser.blocks
     )
-    text = normalize_text(" ".join(blocks))
+    text = clean_web_text(" ".join(blocks))
     return title, text
 
 
@@ -165,10 +173,10 @@ def fetch_article(url: str, timeout: float = 10.0) -> Article:
     if "html" in content_type.lower() or "<html" in text[:2000].lower():
         title, body = html_to_text(text)
     else:
-        title, body = "", normalize_text(text)
+        title, body = "", clean_web_text(text)
     if not body.strip():
         raise ValueError("没有提取到正文")
-    title = title.strip() or parsed.netloc
+    title = clean_web_text(title).strip() or parsed.netloc
     return Article(
         title=title,
         text=body,
