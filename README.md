@@ -67,6 +67,14 @@ powershell -ExecutionPolicy Bypass -File scripts\install-shortcut.ps1
 
 脚本会创建「心流跟打器」快捷方式（桌面 + 开始菜单），使用 Python 图标；检测到 Windows Terminal 时优先用它打开，否则回退到 `cmd.exe`。之后双击图标即可进入 TUI，不需要记命令行参数。
 
+如果还要一个**空明码专用**快捷方式（直接进入码表模式，避免外部输入法问题）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install-shortcut.ps1 -SulubaoRoot "D:\你的路径\速录宝平台3.2.8_并击集合"
+```
+
+会额外创建「心流跟打器 - 空明码」，启动参数是 `--mode chord --sulubao "<路径>"`。
+
 ## 快速开始
 
 ```bash
@@ -117,6 +125,7 @@ xinliu --init-config
 | `Space` | 码表模式：提交当前候选 |
 | `1`–`9` | 码表模式：选择候选 |
 | `Backspace` | 删字；码表模式先删编码 |
+| `Ctrl+Backspace` | 清空卡住的编码和当前键组 |
 
 ## 鼠标控制
 
@@ -193,6 +202,7 @@ xinliu --mode chord \
 [typing]
 chord_gap_ms = 60
 chord_max_span_ms = 120
+stroke_timeout_ms = 2500
 segment_chars = 320
 target_speed = 0
 
@@ -239,6 +249,22 @@ export_hyper = true
 4. 空闲时不再按 10–20 fps 持续重绘，成绩页完成后完全静止。
 
 如果仍然闪，请优先使用 Windows Terminal 运行 `xinliu.cmd`，并告诉我终端类型（Windows Terminal / conhost / VS Code 终端）。`refresh_hz` 只是输入重绘上限，不是定时器频率。
+
+**空明码只上屏一个字后打不动？**
+
+先确认顶部是 `[码表·...]` 而不是 `[直打]`。如果使用外部速录宝输入法，终端通常收不到它的组合/候选过程，请改用内置码表：
+
+```bat
+xinliu --mode chord --sulubao "D:\path\to\速录宝平台3.2.8_并击集合"
+```
+
+仍然异常时加 `--debug`：
+
+```bat
+xinliu --debug --mode chord --sulubao "D:\path\to\速录宝平台3.2.8_并击集合"
+```
+
+日志会写到 `~/.xinliu-tui/debug.log`，包含每个键、当前编码、候选、上屏和 `pos/目标长度`。卡住时按 `Ctrl+Backspace` 可清空当前编码，不需要重开。
 
 ## 开发
 

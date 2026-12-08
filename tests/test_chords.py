@@ -76,6 +76,16 @@ class ChordTrackerTests(unittest.TestCase):
     def test_peak(self):
         self.assertEqual(peak_keys_per_second([0.0, 0.2, 0.4, 1.5]), 3)
 
+    def test_expire_recovers_missing_keyup(self):
+        tr = ChordTracker(gap_ms=60, max_span_ms=120)
+        tr.feed(ev("a", 1.0, True))
+        self.assertTrue(tr.busy)
+        self.assertIsNone(tr.expire(1.5, 2500))
+        stroke = tr.expire(3.6, 2500)
+        self.assertIsNotNone(stroke)
+        self.assertFalse(tr.busy)
+        self.assertEqual(stroke.keys[0].key, "a")
+
 
 if __name__ == "__main__":
     unittest.main()

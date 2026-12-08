@@ -637,6 +637,7 @@ def _help_panel() -> Panel:
         ("Space", "码表模式：提交候选"),
         ("1-9", "码表模式：选择候选"),
         ("Backspace", "删字 / 删编码"),
+        ("Ctrl+Backspace", "清空卡住的编码/当前键组"),
     ]:
         keys.add_row(k, desc)
     rules = Text()

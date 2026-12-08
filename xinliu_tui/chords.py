@@ -157,15 +157,36 @@ class ChordTracker:
         self._current: Stroke | None = None
         self._next_id = 1
         self._last_end = 0.0
+        self._last_event_t = 0.0
         self.completed: list[Stroke] = []
 
     def feed(self, ev) -> Stroke | None:
         """Feed a KeyEvent.  Returns a completed stroke, if this event closes one."""
         if ev.is_modifier or ev.repeat:
             return None
+        self._last_event_t = ev.t
         if ev.down:
             return self._down(ev)
         return self._up(ev)
+
+    def expire(self, now: float, timeout_ms: float = 2500) -> Stroke | None:
+        """Close a stroke whose key-up never arrived (lost focus/IME/keyup).
+
+        A real typing key is never held for seconds.  Without this guard a
+        missed key-up leaves ``_current`` open forever, so all following keys
+        join the dead stroke and nothing reaches the code engine.
+        """
+        if self._current is None:
+            return None
+        limit = max(100, timeout_ms) / 1000.0
+        if not any(
+            k.up_t is None and now - k.down_t > limit for k in self._current.keys
+        ):
+            return None
+        return self.flush(now)
+
+    def reset_current(self) -> None:
+        self._current = None
 
     def _down(self, ev) -> Stroke | None:
         if self._current is None:
@@ -246,6 +267,7 @@ class ChordTracker:
         self.completed.clear()
         self._next_id = 1
         self._last_end = 0.0
+        self._last_event_t = 0.0
 
 
 def _pct(values: list[float], p: float) -> float:

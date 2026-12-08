@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 import json
+import logging
 from pathlib import Path
 import time
 
@@ -42,6 +43,7 @@ class App:
         self.console = console
         self.cfg = cfg
         self.library = library
+        self.log = logging.getLogger("xinliu")
         self.palette = get_palette(cfg.theme)
         self.backend = backend
         input_name = "simulated" if isinstance(backend, FakeInput) else (
@@ -77,6 +79,15 @@ class App:
             self.backend.start()
         width, height = self.backend.size()
         self._pending_width, self._pending_height = width, height
+        self.log.info(
+            "start mode=%s scheme=%s size=%sx%s article=%r target_len=%s",
+            self.state.mode,
+            self.state.scheme_name,
+            width,
+            height,
+            self.state.article.title,
+            len(self.state.segment),
+        )
         screen = AnsiScreen(self.console)
         layout = build_layout(self.state, width, height)
         try:
@@ -87,6 +98,15 @@ class App:
                 events = self.backend.poll(timeout=0.02)
                 now = time.perf_counter()
                 self.state.tick(now)
+                expired = self.state.tracker.expire(now, self.cfg.stroke_timeout_ms)
+                if expired is not None:
+                    self.log.warning(
+                        "stroke timeout: keys=%s span=%.1fms hold=%.1fms",
+                        expired.keys_text,
+                        expired.span_ms,
+                        expired.hold_ms,
+                    )
+                    self._on_stroke(expired, now)
                 if (
                     self.state.engine is not None
                     and not self.state.paused
@@ -96,6 +116,13 @@ class App:
                 ):
                     auto = self.state.engine.tick(now)
                     if auto is not None and auto.committed:
+                        self.log.debug(
+                            "auto-commit code=%r word=%r pos=%s/%s",
+                            auto.code,
+                            auto.committed,
+                            self.state.session.pos,
+                            self.state.session.target_len,
+                        )
                         self._apply_engine(auto, now)
                 for ev in events:
                     self.handle(ev, now)
@@ -143,6 +170,15 @@ class App:
         if isinstance(ev, MouseEvent):
             self._mouse(ev, now)
             return
+        self.log.debug(
+            "key %s key=%s char=%r repeat=%s ctrl=%s alt=%s",
+            "down" if ev.down else "up",
+            ev.key,
+            ev.char,
+            ev.repeat,
+            ev.ctrl,
+            ev.alt,
+        )
         self.state.raw_events.append(ev)
         if self._global(ev, now):
             return
@@ -219,6 +255,12 @@ class App:
             return True
         if key == "s" and ev.ctrl:
             self.save(auto=False)
+            return True
+        if key == "backspace" and ev.ctrl:
+            if self.state.engine is not None:
+                self.state.engine.cancel()
+            self.state.tracker.reset_current()
+            self.state.set_message("已清空编码")
             return True
         if (key == "q" and ev.ctrl) or (key == "c" and ev.ctrl):
             self.request_quit()
@@ -327,6 +369,7 @@ class App:
 
     # -- mouse ---------------------------------------------------------
     def _mouse(self, ev: MouseEvent, now: float) -> None:
+        self.log.debug("mouse %s button=%s x=%s y=%s wheel=%s", ev.action, ev.button, ev.x, ev.y, ev.wheel)
         if ev.action == "wheel":
             step = -1 if ev.wheel > 0 else 1
             if self.state.overlay == "articles":
@@ -465,6 +508,13 @@ class App:
     def _on_stroke(self, stroke, now: float) -> None:
         self.state.last_stroke = stroke
         self.state.refresh_stats()
+        self.log.debug(
+            "stroke keys=%s span=%.1fms hold=%.1fms overlap=%s",
+            stroke.keys_text,
+            stroke.span_ms,
+            stroke.hold_ms,
+            stroke.overlap,
+        )
         eng = self.state.engine
         if eng is None:
             return
@@ -527,6 +577,15 @@ class App:
 
     def _apply_engine(self, res: EngineResult, now: float) -> None:
         self.state.last_engine = res
+        self.log.debug(
+            "engine committed=%r code=%r buffer=%r candidates=%r unknown=%s message=%r",
+            res.committed,
+            res.code,
+            res.buffer,
+            res.candidates[:4],
+            res.unknown,
+            res.message,
+        )
         if res.message:
             self.state.set_message(res.message, 2.5)
         if res.action:
@@ -553,6 +612,14 @@ class App:
     def _after_char(self) -> None:
         self.state.prompt_scroll = 0
         self.state.refresh_stats()
+        self.log.debug(
+            "typing pos=%s/%s finished=%s overlay=%s wrong=%s",
+            self.state.session.pos,
+            self.state.session.target_len,
+            self.state.finished,
+            self.state.overlay,
+            self.state.session.wrong_final,
+        )
         if self.state.session.finished and not self.state.finished:
             self.state.finished = True
             self.state.overlay = "results"

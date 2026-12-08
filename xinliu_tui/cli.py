@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import logging
 from pathlib import Path
 import sys
 import time
@@ -84,6 +85,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--width", type=int, default=120, help="快照宽度")
     p.add_argument("--height", type=int, default=38, help="快照高度")
     p.add_argument("--check", action="store_true", help="检查运行环境")
+    p.add_argument("--debug", action="store_true", help="写入按键/码表/会话调试日志")
     return p
 
 
@@ -462,6 +464,16 @@ def main(argv: list[str] | None = None) -> int:
         if not args.article:
             args.article = "并击演示"
     cfg = _apply_args(load_config(args.config), args)
+    if args.debug:
+        log_path = Path(cfg.data_dir) / "debug.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        logging.basicConfig(
+            filename=str(log_path),
+            level=logging.DEBUG,
+            format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+            encoding="utf-8",
+        )
+        logging.getLogger("xinliu").debug("debug logging enabled: %s", log_path)
     console = _console(cfg)
 
     if args.init_config:

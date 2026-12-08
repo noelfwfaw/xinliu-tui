@@ -2,10 +2,16 @@
 #
 # Usage:
 #   powershell -ExecutionPolicy Bypass -File scripts\install-shortcut.ps1
+#   powershell -ExecutionPolicy Bypass -File scripts\install-shortcut.ps1 -SulubaoRoot "D:\path\to\速录宝平台..."
 #
 # The shortcut runs xinliu.cmd in this repository, so the project does not
 # need to be globally installed. If .venv\Scripts\python.exe exists, the
-# launcher uses it automatically.
+# launcher uses it automatically. With -SulubaoRoot, a second shortcut opens
+# directly in the built-in chord/code-table mode.
+
+param(
+    [string]$SulubaoRoot = ""
+)
 
 $ErrorActionPreference = "Stop"
 
@@ -62,5 +68,35 @@ $programs = [Environment]::GetFolderPath("Programs")
 New-XinLiuShortcut -Directory $desktop -Name $linkName
 New-XinLiuShortcut -Directory $programs -Name $linkName
 
+if ($SulubaoRoot) {
+    if (-not (Test-Path -LiteralPath $SulubaoRoot)) {
+        throw "Sulubao root not found: $SulubaoRoot"
+    }
+    # "空明码" = U+7A7A U+660E U+7801
+    $kmName = -join ([char[]](0x7A7A, 0x660E, 0x7801))
+    $chordLinkName = "$appName - $kmName.lnk"
+
+    function New-XinLiuChordShortcut {
+        param(
+            [Parameter(Mandatory = $true)][string]$Directory,
+            [Parameter(Mandatory = $true)][string]$Name
+        )
+        $path = Join-Path $Directory $Name
+        $shortcut = $shell.CreateShortcut($path)
+        # Target the batch launcher directly; Windows passes the quoted args.
+        $shortcut.TargetPath = $launcher
+        $shortcut.Arguments = "--mode chord --sulubao `"$SulubaoRoot`""
+        $shortcut.WorkingDirectory = $root
+        $shortcut.WindowStyle = 1
+        $shortcut.Description = "XinLiu TUI - KongMing chord mode"
+        $shortcut.IconLocation = $icon
+        $shortcut.Save()
+        Write-Host "Created: $path"
+    }
+
+    New-XinLiuChordShortcut -Directory $desktop -Name $chordLinkName
+    New-XinLiuChordShortcut -Directory $programs -Name $chordLinkName
+}
+
 Write-Host ""
-Write-Host "Done. Double-click the shortcut on the desktop, or search for it in the Start Menu."
+Write-Host "Done. Double-click a shortcut on the desktop, or search for it in the Start Menu."
