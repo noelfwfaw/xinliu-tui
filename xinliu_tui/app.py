@@ -93,6 +93,7 @@ class App:
         self._last_click_xy = (-1, -1)
         self._last_saved_size: tuple[int, int] | None = None
         self._last_size_check = 0.0
+        self._fkey_t: dict[str, float] = {}
 
     # -- public --------------------------------------------------------
     def run(self) -> None:
@@ -449,14 +450,12 @@ class App:
         if not ev.down or ev.repeat:
             return False
         key = ev.key
-        if (
-            key in ("f1", "f2", "f3", "f4", "f5", "f6")
-            and self.hook_active
-            and ev.source != "hook"
-        ):
-            # The low-level hook already handled this function key; the
-            # console duplicate is only delivered when 速录宝 passed it on.
-            return True
+        if key in ("f1", "f2", "f3", "f4", "f5", "f6"):
+            # The hook and the console can deliver the same function key.
+            # Handle the first and ignore the duplicate within 200 ms.
+            if now - self._fkey_t.get(key, -99.0) < 0.2:
+                return True
+            self._fkey_t[key] = now
         if key == "esc":
             if self.state.overlay == "results":
                 self.request_quit()

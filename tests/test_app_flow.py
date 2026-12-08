@@ -291,6 +291,9 @@ class AppFlowTests(unittest.TestCase):
         app.state.hook_active = True
         app.handle(KeyEvent(1, 1.0, True, 0x74, 0, "", "f5", source="hook"), 1.0)
         self.assertEqual(app.state.overlay, "random")
+        # A console duplicate of the same F5 must not toggle it closed.
+        app.handle(KeyEvent(2, 1.01, True, 0x74, 0, "", "f5"), 1.01)
+        self.assertEqual(app.state.overlay, "random")
 
     def test_random_web_result_and_fallback(self):
         from unittest.mock import patch
