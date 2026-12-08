@@ -204,11 +204,10 @@ def _metrics(state: AppState, width: int) -> RenderableType:
     text_only = state.text_only or s.text_only
     dash = "—"
     words_ok = state.engine is not None or state.words_available
-    daci = (
-        s.daci_override
-        if s.daci_override is not None
-        else sum(1 for w in s.word_commits if int(w.get("len", 0)) >= 2)
+    daci_chars = (
+        s.daci_chars_override if s.daci_override is not None else s.daci_chars
     )
+    daci_rate = 100.0 * daci_chars / s.target_len if s.target_len else 0.0
     input_unit = "击" if s.stroke_based else "键"
     values = [
         ("速度", f"{state.speed():.1f}", "字/分"),
@@ -224,7 +223,11 @@ def _metrics(state: AppState, width: int) -> RenderableType:
             "" if text_only else f"{input_unit}/秒",
         ),
         ("键数", dash if text_only else f"{s.key_presses}", "" if text_only else "键"),
-        ("打词", f"{daci}" if words_ok else dash, "" if words_ok else "词"),
+        (
+            "打词率",
+            f"{daci_rate:.1f}" if words_ok else dash,
+            "" if words_ok else "%",
+        ),
     ]
     cols = metric_columns(width)
     table = Table.grid(expand=True, padding=(0, 2))
@@ -563,8 +566,8 @@ def _result_panel(state: AppState, body_height: int = 30) -> Panel:
                 ("字准", f"{summary['key_accuracy']:.1f}%", "用时", fmt_time(summary["time"])),
                 ("连击", f"{summary['max_combo']}", "回改", f"{summary['huigai']}"),
                 (
-                    "打词",
-                    f"{summary['daci']} 词" if state.words_available else "—未加载词库",
+                    "打词率",
+                    f"{summary['daci_rate']:.1f}%" if state.words_available else "—",
                     "退格",
                     f"{summary['backspaces']}",
                 ),
@@ -632,11 +635,11 @@ def _result_panel(state: AppState, body_height: int = 30) -> Panel:
         ("退格", f"{summary['backspaces']}"),
         ("错字", f"{summary['wrong']}"),
         (
-            "打词",
+            "打词率",
             (
-                f"{summary['daci']} ({summary['daci_rate']:.1f}%)"
+                f"{summary['daci_rate']:.1f}%"
                 if state.words_available or state.engine is not None
-                else "—（未加载词库）"
+                else "—"
             ),
         ),
     ]
@@ -941,9 +944,12 @@ def _history_panel(state: AppState, top: int, width: int, height: int) -> Panel:
     show_keys = content_w >= 112
 
     def daci_text(row: dict) -> str:
-        if row.get("daci_available") is False or row.get("daci") is None:
+        if row.get("daci_available") is False:
             return "—"
-        return str(int(row.get("daci") or 0))
+        rate = row.get("daci_rate")
+        if rate is None:
+            return "—"
+        return f"{float(rate):.1f}%"
 
     # (label, width or None for the flexible title, getter, right align, style)
     columns: list[tuple[str, int | None, object, bool, str]] = [
@@ -969,7 +975,7 @@ def _history_panel(state: AppState, top: int, width: int, height: int) -> Panel:
         ("键准", 6, lambda r: f"{float(r.get('key_accuracy') or 0):.1f}%", True, "dim"),
     ]
     if show_extra:
-        columns.append(("打词", 4, daci_text, True, "chord"))
+        columns.append(("打词率", 6, daci_text, True, "chord"))
     if show_keys:
         columns.append(
             ("键数", 5, lambda r: str(int(r.get("jianshu") or 0)), True, "dim")

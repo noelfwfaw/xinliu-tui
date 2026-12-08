@@ -261,8 +261,10 @@ def save_session(
         "time": record.get("time"),
         "daci": record.get("daci"),
         "daci_available": record.get("daci_available"),
+        "daci_rate": record.get("daci_rate"),
         "jianshu": record.get("jianshu"),
         "max_combo": record.get("max_combo"),
+        "stroke_based": (record.get("summary") or {}).get("stroke_based"),
         "session_file": str(session_path),
     }
     with index_path.open("a", encoding="utf-8") as f:
@@ -297,11 +299,15 @@ def save_session(
 
 def _enrich_index_entry(entry: dict) -> None:
     """Fill columns added after older index rows were written."""
-    if (
-        entry.get("daci") is not None
-        and entry.get("jianshu") is not None
-        and entry.get("machang") is not None
-    ):
+    need = (
+        entry.get("daci_rate") is None
+        or entry.get("daci") is None
+        or entry.get("jianshu") is None
+        or entry.get("machang") is None
+        or entry.get("stroke_based") is None
+        or entry.get("stroke_based") is False
+    )
+    if not need:
         return
     path = entry.get("session_file")
     if not path:
@@ -310,9 +316,19 @@ def _enrich_index_entry(entry: dict) -> None:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return
-    for key in ("daci", "daci_available", "jianshu", "max_combo", "machang"):
+    summary = data.get("summary") or {}
+    for key in (
+        "daci",
+        "daci_available",
+        "daci_rate",
+        "jianshu",
+        "max_combo",
+        "machang",
+    ):
         if entry.get(key) is None and data.get(key) is not None:
             entry[key] = data[key]
+    if entry.get("stroke_based") is None:
+        entry["stroke_based"] = summary.get("stroke_based")
     # Older rows stored 击键/码长 as physical keys. Recompute them from the
     # recorded strokes so the history matches the current 并击 definition.
     chord_stats = data.get("chord_stats") or {}
@@ -329,6 +345,7 @@ def _enrich_index_entry(entry: dict) -> None:
     ):
         entry["jijian"] = round(float(strokes) / float(seconds), 3)
         entry["machang"] = round(float(strokes) / float(length), 3)
+        entry["stroke_based"] = True
 
 
 def load_index(cfg: Config, limit: int = 30) -> list[dict]:

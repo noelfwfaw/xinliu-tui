@@ -134,7 +134,11 @@ class AppState:
             self.config.chord_max_span_ms,
         )
         # 并击/码表输入按“击”计；普通串击仍按物理键计，因为一串就是 1 击。
-        self.session.stroke_based = self.hook_active or self.engine is not None
+        # Chord data can also come from the console backend when the hook is
+        # unavailable, so a session with any chord is stroke-based too.
+        self.session.stroke_based = (
+            self.hook_active or self.engine is not None or self.stats.chords > 0
+        )
         self.session.stroke_count = self.stats.strokes
         self._dirty = True
 

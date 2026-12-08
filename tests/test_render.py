@@ -70,8 +70,8 @@ class RenderTests(unittest.TestCase):
         state.session.daci_override = 3
         state.session.daci_chars_override = 7
         text = self.render(state)
-        self.assertIn("打词", text)
-        self.assertIn("3", text)
+        self.assertIn("打词率", text)
+        self.assertIn("100.0", text)
 
     def test_results_screen(self):
         text = self.render(make_state(), height=38, overlay="results")
@@ -114,12 +114,14 @@ class RenderTests(unittest.TestCase):
                 "length": 10,
                 "daci": 4,
                 "daci_available": True,
+                "daci_rate": 40.0,
                 "jianshu": 31,
             }
         ]
         text = self.render(state, width=120, height=38, overlay="history")
-        for label in ("速度", "击键", "码长", "字数", "并击", "打词", "键数"):
+        for label in ("速度", "击键", "码长", "字数", "并击", "打词率", "键数"):
             self.assertIn(label, text)
+        self.assertIn("40.0%", text)
 
     def test_random_overlay(self):
         state = make_state()
