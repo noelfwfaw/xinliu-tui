@@ -68,7 +68,7 @@ bingji --check
 # 查看一次会话的逐击明细（键、跨度、按住、码、上屏）
 bingji --report "~/.bingji-tui/history/sessions/20261208-120000-并击演示.json"
 
-# 生成无交互快照
+# 生成无交互快照（会输出 *.running.* 和 *.result.* 两份）
 bingji --simulate chord --mode demo --snapshot snapshots/demo.txt --svg snapshots/demo.svg
 ```
 
