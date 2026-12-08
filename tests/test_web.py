@@ -27,20 +27,27 @@ class WebExtractTests(unittest.TestCase):
         title, body = html_to_text(source)
         self.assertEqual(title, "示例文章")
         self.assertIn("第一段正文。", body)
-        self.assertIn("第二段 加粗 内容。", body)
+        self.assertIn("第二段加粗内容。", body)
         self.assertNotIn("bad()", body)
         self.assertNotIn("导航不要", body)
 
     def test_plain_text_is_kept(self):
         title, body = html_to_text("一段纯文本\n第二行")
         self.assertEqual(title, "")
-        self.assertEqual(body, "一段纯文本 第二行")
+        self.assertEqual(body, "一段纯文本第二行")
 
     def test_middle_dots_are_removed(self):
         _, body = html_to_text("<p>甲·乙・丙‧丁∙戊⋅己</p>")
         for dot in "·•・‧∙⋅":
             self.assertNotIn(dot, body)
-        self.assertEqual(body, "甲 乙 丙 丁 戊 己")
+        self.assertEqual(body, "甲乙丙丁戊己")
+
+    def test_chinese_spaces_removed_but_english_kept(self):
+        _, body = html_to_text("<p>他 ，看着 她。 最后 一步了，她 抬脚 后退。</p>")
+        self.assertEqual(body, "他，看着她。最后一步了，她抬脚后退。")
+        _, body = html_to_text("<p>hello world 你好 世界</p>")
+        self.assertIn("hello world", body)
+        self.assertIn("你好世界", body)
 
     def test_fetch_from_local_http(self):
         with tempfile.TemporaryDirectory() as td:

@@ -91,7 +91,11 @@ def clean_web_text(text: str) -> str:
         if stripped.startswith(label):
             text = stripped[len(label) :].lstrip(" ：:·-")
             break
-    return normalize_text(text)
+    text = normalize_text(text)
+    # Remove layout spaces.  Only spaces between two Latin letters survive so
+    # English phrases stay readable; Chinese, numbers and punctuation join up.
+    text = re.sub(r"(?<![A-Za-z])\s+|\s+(?![A-Za-z])", "", text)
+    return text
 
 
 class _TextParser(HTMLParser):
