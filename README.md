@@ -312,7 +312,7 @@ xinliu --prompt-rows 14 --input-rows 10
 
 或写进 `~/.xinliu-tui/config.toml` 的 `[ui]`：`prompt_rows = 14`、`input_rows = 10`。设为 `0` 恢复自动。文章太长时也可以用 `--segment-chars` 减少每段字数。
 
-窗口大小也会记住：桌面快捷方式通过 `scripts/wt_launch.py` 读取 `~/.xinliu-tui/layout.json`，用 `wt --size <列>,<行>` 开窗，所以在 Windows Terminal 里下次启动会回到上次的大小；在 conhost 里程序自己用控制台 API 恢复。启动后拖窗口边框，新尺寸会写回 `layout.json`。直接运行 `xinliu.cmd` 不会改变当前窗口大小。注意 Windows Terminal 的窗口尺寸是整窗的，会影响同一窗口里的其他标签页。`--width/--height` 只用于 `--simulate` 截图。
+窗口大小也会记住：桌面快捷方式通过 `scripts/wt_launch.py` 读取 `~/.xinliu-tui/layout.json`，用 `wt -w new --size <列>,<行>` 开一个新窗口，所以在 Windows Terminal 里下次启动会回到上次的大小；在 conhost 里程序自己用控制台 API 恢复。启动后拖窗口边框，新尺寸会写回 `layout.json`。直接运行 `xinliu.cmd` 不会改变当前窗口大小。注意 Windows Terminal 的窗口尺寸是整窗的，会影响同一窗口里的其他标签页。`--width/--height` 只用于 `--simulate` 截图。
 
 **页面一直闪？**
 

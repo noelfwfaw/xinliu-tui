@@ -57,6 +57,8 @@ def main(argv: list[str] | None = None) -> int:
             subprocess.Popen(
                 [
                     wt,
+                    "-w",
+                    "new",
                     "--size",
                     f"{cols},{rows}",
                     "-d",
