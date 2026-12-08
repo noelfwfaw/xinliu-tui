@@ -208,12 +208,14 @@ export_hyper = true
 
 **页面一直闪？**
 
-0.2.1 修复了两个原因：
+0.2.2 不再使用 Rich `Live` 的整屏擦除/重绘，而是自己按行差分：
 
-1. Rich 的 `Console` 在 Windows 控制台启用 VT 之前创建，导致它缓存了 `legacy_windows=True`，`Live(screen=True)` 退化成逐行擦除/重绘；
-2. 空闲时也按 10–20 fps 持续重绘。
+1. 创建 `Console` 前先启用 Windows VT，避免 Rich 缓存 `legacy_windows=True`；
+2. 进入备用屏幕、隐藏光标、关闭自动换行；
+3. 每次只把发生变化的行用绝对光标位置写回，未变化的行不动；
+4. 空闲时不再按 10–20 fps 持续重绘，成绩页完成后完全静止。
 
-现在会在创建 `Console` 前启用 VT，并且只在状态变化或每秒计时更新时重绘。若仍然闪，请优先使用 Windows Terminal 运行 `xinliu.cmd`，避免旧版 conhost；`refresh_hz` 只是重绘上限，不是定时器频率。
+如果仍然闪，请优先使用 Windows Terminal 运行 `xinliu.cmd`，并告诉我终端类型（Windows Terminal / conhost / VS Code 终端）。`refresh_hz` 只是输入重绘上限，不是定时器频率。
 
 ## 开发
 

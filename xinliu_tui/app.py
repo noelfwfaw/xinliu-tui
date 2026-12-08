@@ -6,7 +6,6 @@ from datetime import datetime
 import time
 
 from rich.console import Console
-from rich.live import Live
 
 from .articles import Article, ArticleLibrary
 from .chords import ChordTracker
@@ -15,6 +14,7 @@ from .events import KeyEvent, ResizeEvent, is_printable_char
 from .history import build_record, load_index, save_session
 from .input.base import FakeInput, InputBackend, InputUnavailable
 from .render import build_layout
+from .screen import AnsiScreen
 from .schemes.engine import CodeInputEngine, EngineResult
 from .state import AppState
 from .themes import get_palette
@@ -73,55 +73,45 @@ class App:
             self.backend.start()
         width, height = self.backend.size()
         self._pending_width, self._pending_height = width, height
+        screen = AnsiScreen(self.console)
         layout = build_layout(self.state, width, height)
-        live = Live(
-            layout,
-            console=self.console,
-            screen=True,
-            auto_refresh=False,
-            transient=False,
-            redirect_stderr=False,
-            vertical_overflow="crop",
-        )
         try:
-            with live:
-                live.refresh()
-                while not self._quit:
-                    events = self.backend.poll(timeout=0.02)
-                    now = time.perf_counter()
-                    self.state.tick(now)
-                    for ev in events:
-                        self.handle(ev, now)
-                    if self.state.finished and not self._saved:
-                        self.save(auto=True)
-                    if self.state.paused and self.state.overlay is None:
-                        # Keep the clock from drifting while paused.
-                        pass
-                    # Redraw on real state changes, plus a slow timer tick for
-                    # elapsed time.  A continuous 10-20 fps redraw makes some
-                    # Windows console hosts look like they are flickering.
-                    timer_due = (
-                        now - self._last_render > 1.0
-                        and self.state.session.first_key_t is not None
-                        and not self.state.finished
-                        and not self.state.paused
-                        and self.state.overlay is None
-                    )
-                    min_interval = 1.0 / max(1, self.cfg.refresh_hz)
-                    dirty = (self.state._dirty or timer_due) and (
-                        now - self._last_render >= min_interval
-                    )
-                    if dirty:
-                        w, h = self.backend.size()
-                        if (w, h) != (self._pending_width, self._pending_height):
-                            self._pending_width, self._pending_height = w, h
-                        layout = build_layout(self.state, self._pending_width, self._pending_height)
-                        self.state._dirty = False
-                        self._last_render = now
-                        live.update(layout, refresh=True)
+            screen.start()
+            screen.update(layout, width, height)
+            self._last_render = time.perf_counter()
+            while not self._quit:
+                events = self.backend.poll(timeout=0.02)
+                now = time.perf_counter()
+                self.state.tick(now)
+                for ev in events:
+                    self.handle(ev, now)
+                if self.state.finished and not self._saved:
+                    self.save(auto=True)
+                # Redraw on real state changes, plus a slow timer tick for
+                # elapsed time.  The screen renderer diffs rows, so a change
+                # to the prompt does not repaint the entire frame.
+                timer_due = (
+                    now - self._last_render > 1.0
+                    and self.state.session.first_key_t is not None
+                    and not self.state.finished
+                    and not self.state.paused
+                    and self.state.overlay is None
+                )
+                min_interval = 1.0 / max(1, self.cfg.refresh_hz)
+                dirty = (self.state._dirty or timer_due) and (
+                    now - self._last_render >= min_interval
+                )
+                if dirty:
+                    w, h = self.backend.size()
+                    if (w, h) != (self._pending_width, self._pending_height):
+                        self._pending_width, self._pending_height = w, h
+                    layout = build_layout(self.state, self._pending_width, self._pending_height)
+                    self.state._dirty = False
+                    self._last_render = now
+                    screen.update(layout, self._pending_width, self._pending_height)
         finally:
             self.backend.close()
-            live.stop()
+            screen.stop()
         self._print_exit()
 
     def close(self) -> None:
