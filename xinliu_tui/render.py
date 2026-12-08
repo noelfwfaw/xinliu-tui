@@ -1059,7 +1059,7 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
     show_side = (
         state.config.show_side_panel
         and width >= _SIDE_MIN_WIDTH
-        and height >= 26
+        and height >= 14
         and state.overlay is None
     )
     root = Layout(name="root")
@@ -1106,9 +1106,10 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
         )
         return root
     if show_side:
+        side_w = min(_SIDE_WIDTH, width // 3)
         body.split_row(
             Layout(name="main", ratio=1),
-            Layout(name="side", size=min(_SIDE_WIDTH, width // 3)),
+            Layout(name="side", size=side_w),
         )
         main = body["main"]
         prompt_h, attempt_h = _panel_split(
@@ -1118,13 +1119,13 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
             Layout(name="prompt", size=prompt_h),
             Layout(name="attempt", size=attempt_h),
         )
-        main_w = width - _SIDE_WIDTH
+        main_w = width - side_w
         main["prompt"].update(_prompt_panel(state, main_w, prompt_h))
         main["attempt"].update(_attempt_panel(state, main_w, attempt_h))
         state.hits.append(Hit(0, body_top, main_w, body_top + prompt_h, "recenter"))
         state.hits.append(
             Hit(
-                width - _SIDE_WIDTH,
+                width - side_w,
                 body_top,
                 width,
                 height - 2 - metrics_h,
@@ -1144,14 +1145,31 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
             )
         )
         side = body["side"]
-        side.split_column(
-            Layout(name="last", size=6),
-            Layout(name="hist", size=8 if height >= 32 else 6),
-            Layout(name="rhythm", ratio=1),
-        )
+        side_h = body_height
+        has_rhythm = side_h >= 18
+        if has_rhythm:
+            last_h = max(4, min(6, side_h // 3))
+            hist_h = max(4, min(8 if height >= 32 else 6, side_h - last_h - 2))
+            if last_h + hist_h >= side_h:
+                hist_h = max(1, side_h - last_h - 1)
+            side.split_column(
+                Layout(name="last", size=last_h),
+                Layout(name="hist", size=hist_h),
+                Layout(name="rhythm", ratio=1),
+            )
+        else:
+            # Very short windows keep the two most useful panels and drop
+            # the sparkline area instead of hiding the whole side column.
+            last_h = max(4, min(6, side_h // 2))
+            hist_h = max(4, side_h - last_h)
+            side.split_column(
+                Layout(name="last", size=last_h),
+                Layout(name="hist", size=hist_h),
+            )
         side["last"].update(_last_chord_panel(state))
         side["hist"].update(_hist_panel(state, side["hist"].size))
-        side["rhythm"].update(_rhythm_panel(state))
+        if has_rhythm:
+            side["rhythm"].update(_rhythm_panel(state))
     else:
         prompt_h, attempt_h = _panel_split(
             body_height, max(5, min(8, height // 5)), state.config
