@@ -209,6 +209,48 @@ class AppFlowTests(unittest.TestCase):
             self.assertEqual(app.cfg.prompt_rows, before)
             self.assertEqual(app.cfg.input_rows, body_h - before)
 
+    def test_draw_random_passage(self):
+        from unittest.mock import patch
+
+        cfg = Config(save_history=False).normalized()
+        cfg.random_chars = 100
+        lib = ArticleLibrary([])
+        art = lib.get("并击演示")
+        console = Console(theme=rich_theme(get_palette(cfg.theme)))
+        app = App(console, cfg, art, art.text, 0, 1, backend=FakeInput(), library=lib)
+        with patch("xinliu_tui.app.save_layout"):
+            app.draw_random()
+        self.assertIsNone(app.state.overlay)
+        self.assertTrue(app.state.article.article_id.startswith("random-"))
+        self.assertGreaterEqual(len(app.state.segment), 50)
+        self.assertLessEqual(len(app.state.segment), 180)
+
+    def test_random_overlay_buttons(self):
+        from unittest.mock import patch
+
+        cfg = Config(save_history=False).normalized()
+        lib = ArticleLibrary([])
+        art = lib.get("并击演示")
+        console = Console(theme=rich_theme(get_palette(cfg.theme)))
+        app = App(console, cfg, art, art.text, 0, 1, backend=FakeInput(), library=lib)
+        with patch("xinliu_tui.app.save_layout"):
+            app.cfg.random_chars = 100
+            app.open_random()
+            self.assertEqual(app.state.overlay, "random")
+            build_layout(app.state, 100, 30)
+            plus = next(
+                h
+                for h in app.state.hits
+                if h.action == "random_adjust" and h.payload == 10
+            )
+            app.handle(MouseEvent(1.0, plus.x0, plus.y0, "down", "left"), 1.0)
+            self.assertEqual(app.cfg.random_chars, 110)
+            build_layout(app.state, 100, 30)
+            draw = next(h for h in app.state.hits if h.action == "random_draw")
+            app.handle(MouseEvent(2.0, draw.x0, draw.y0, "down", "left"), 2.0)
+            self.assertIsNone(app.state.overlay)
+            self.assertTrue(app.state.article.article_id.startswith("random-"))
+
     def test_mouse_toolbar_and_article_browser(self):
         cfg = Config(save_history=False, export_hyper=False).normalized()
         lib = ArticleLibrary([])

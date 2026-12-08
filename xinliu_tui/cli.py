@@ -76,6 +76,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--gap", type=int, help="并击合并阈值（毫秒）")
     p.add_argument("--max-span", type=int, help="并击允许的最大按下跨度（毫秒）")
     p.add_argument("--segment-chars", type=int, help="每段最大字数")
+    p.add_argument("--random-chars", type=int, metavar="N", help="随机文段目标字数（默认 100）")
     p.add_argument("--target-speed", type=float, help="目标速度（字/分），用于成绩行")
     p.add_argument("--data-dir", metavar="DIR", help="历史与配置目录")
     p.add_argument("--no-save", action="store_true", help="不写入历史")
@@ -105,6 +106,8 @@ def _apply_args(cfg: Config, args: argparse.Namespace) -> Config:
         cfg.chord_max_span_ms = args.max_span
     if args.segment_chars:
         cfg.segment_chars = args.segment_chars
+    if args.random_chars is not None:
+        cfg.random_chars = args.random_chars
     if args.target_speed is not None:
         cfg.target_speed = args.target_speed
     if args.data_dir:

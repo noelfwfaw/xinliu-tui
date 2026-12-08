@@ -121,6 +121,17 @@ class RenderTests(unittest.TestCase):
         for label in ("速度", "击键", "码长", "字数", "并击", "打词", "键数"):
             self.assertIn(label, text)
 
+    def test_random_overlay(self):
+        state = make_state()
+        state.library_articles = [state.article]
+        text = self.render(state, width=120, height=34, overlay="random")
+        self.assertIn("随机文段", text)
+        self.assertIn("目标字数", text)
+        self.assertIn("抽一段", text)
+        actions = {h.action for h in state.hits}
+        self.assertIn("random_adjust", actions)
+        self.assertIn("random_draw", actions)
+
     def test_help_screen(self):
         text = self.render(make_state(), overlay="help")
         self.assertIn("统计口径", text)

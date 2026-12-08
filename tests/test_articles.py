@@ -1,10 +1,18 @@
 from __future__ import annotations
 
+import random
 import tempfile
 import unittest
 from pathlib import Path
 
-from xinliu_tui.articles import ArticleLibrary, load_text_file, normalize_text, split_segments
+from xinliu_tui.articles import (
+    Article,
+    ArticleLibrary,
+    load_text_file,
+    normalize_text,
+    random_passage,
+    split_segments,
+)
 
 
 class ArticleTests(unittest.TestCase):
@@ -34,6 +42,25 @@ class ArticleTests(unittest.TestCase):
         lib = ArticleLibrary([])
         self.assertGreaterEqual(len(lib.list()), 4)
         self.assertIsNotNone(lib.get("builtin-english"))
+
+    def test_random_passage_near_target(self):
+        text = "".join(f"这是第{i}句话，用来测试随机截取。" for i in range(1, 40))
+        art = Article("长文", text)
+        rng = random.Random(7)
+        for _ in range(20):
+            picked = random_passage([art], 100, rng)
+            self.assertIsNotNone(picked)
+            source, passage = picked
+            self.assertEqual(source.title, "长文")
+            self.assertGreaterEqual(len(passage), 50)
+            self.assertLessEqual(len(passage), 180)
+            self.assertTrue(passage)
+            self.assertFalse(passage.startswith("，"))
+
+    def test_random_passage_short_article(self):
+        art = Article("短文", "只有一句话。")
+        picked = random_passage([art], 100, random.Random(1))
+        self.assertEqual(picked[1], "只有一句话。")
 
 
 if __name__ == "__main__":

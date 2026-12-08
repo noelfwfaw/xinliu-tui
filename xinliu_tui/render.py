@@ -430,12 +430,13 @@ def _rhythm_panel(state: AppState) -> Panel:
 
 
 def _tool_buttons(state: AppState) -> list[tuple[str, str]]:
-    if state.overlay in ("help", "history", "articles", "chords"):
+    if state.overlay in ("help", "history", "articles", "chords", "random"):
         return [("返回", "close"), ("帮助", "help"), ("文章", "articles"), ("退出", "quit")]
     if state.overlay == "results":
         return [
             ("重打", "restart"),
             ("下段", "advance"),
+            ("随机", "random"),
             ("历史", "history"),
             ("文章", "articles"),
             ("保存", "save"),
@@ -445,6 +446,7 @@ def _tool_buttons(state: AppState) -> list[tuple[str, str]]:
         ("并击", "chord_detail"),
         ("帮助", "help"),
         ("文章", "articles"),
+        ("随机", "random"),
         ("重打", "restart"),
         ("继续" if state.paused else "暂停", "pause"),
         ("保存", "save"),
@@ -752,6 +754,7 @@ def _help_panel() -> Panel:
         ("F2", "下一段 / 换文"),
         ("F3", "历史成绩"),
         ("F4", "文章库（可点击载入）"),
+        ("F5", "随机文段（可设字数）"),
         ("Ctrl+P", "暂停 / 继续"),
         ("Ctrl+↑/↓", "调整跟打框 / 输入框高度"),
         ("Ctrl+S", "保存本次成绩"),
@@ -796,6 +799,60 @@ def _help_panel() -> Panel:
     return Panel(
         Group(keys, Text(""), rules),
         title=Text("帮助 / 统计口径", style="title"),
+        border_style="accent",
+        box=box.ROUNDED,
+        padding=(0, 1),
+    )
+
+
+def _random_panel(state: AppState, top: int, width: int) -> Panel:
+    cfg = state.config
+    lines: list[RenderableType] = []
+    head = Text()
+    head.append("目标字数  ", style="label")
+    head.append(f"{cfg.random_chars}", style="value")
+    head.append(" 字", style="dim")
+    lines.append(head)
+
+    steps = Text()
+    steps.append(" ")
+    x = 2
+    for label, delta in (("-50", -50), ("-10", -10), ("+10", 10), ("+50", 50)):
+        cell = f"[ {label} ]"
+        w = cell_len(cell)
+        steps.append(cell, style="button")
+        state.hits.append(
+            Hit(x, top + 2, x + w, top + 3, "random_adjust", delta)
+        )
+        x += w + 1
+        steps.append(" ")
+    lines.append(steps)
+
+    actions = Text()
+    actions.append(" ")
+    x = 2
+    for label, action in (("抽一段", "random_draw"), ("返回", "close")):
+        cell = f"[ {label} ]"
+        w = cell_len(cell)
+        actions.append(cell, style="button")
+        state.hits.append(Hit(x, top + 3, x + w, top + 4, action))
+        x += w + 2
+        actions.append("  ")
+    lines.append(actions)
+    lines.append(Text(""))
+
+    count = len(state.library_articles)
+    total = sum(len(a.text) for a in state.library_articles)
+    lib = Text()
+    lib.append("文章库  ", style="label")
+    lib.append(f"{count} 篇 · {total} 字", style="value")
+    lines.append(lib)
+    lines.append(
+        Text("从全部文章中随机抽一段，尽量在句号处截断；F5 再次打开。", style="dim")
+    )
+    return Panel(
+        Group(*lines),
+        title=Text("随机文段", style="title"),
         border_style="accent",
         box=box.ROUNDED,
         padding=(0, 1),
@@ -1086,6 +1143,9 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
         return root
     if state.overlay == "articles":
         body.update(_articles_panel(state, body_top, width, body_height))
+        return root
+    if state.overlay == "random":
+        body.update(_random_panel(state, body_top, width))
         return root
     if state.overlay == "chords":
         body.update(_chord_panel(state, body_height))

@@ -72,6 +72,7 @@ class AppState:
     drag_start_prompt: int = 0
     history_offset: int = 0
     articles: list = field(default_factory=list)
+    library_articles: list = field(default_factory=list)
     article_cursor: int = 0
     article_scroll: int = 0
     chord_offset: int = 0

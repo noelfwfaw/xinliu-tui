@@ -7,11 +7,12 @@ import json
 import logging
 import os
 from pathlib import Path
+import random
 import time
 
 from rich.console import Console
 
-from .articles import Article, ArticleLibrary
+from .articles import Article, ArticleLibrary, random_passage
 from .chords import ChordTracker
 from .config import Config, load_saved_window, save_layout
 from .events import KeyEvent, MouseEvent, ResizeEvent, is_printable_char
@@ -79,6 +80,8 @@ class App:
         )
         # 并击/码表模式先按“击”显示；refresh_stats 会在 hook 启动失败时改回键。
         self.state.session.stroke_based = engine is not None or hook is not None
+        self.state.library_articles = library.list() if library is not None else []
+        self._rng = random.Random()
         self._quit = False
         self._saved = False
         self._last_render = 0.0
@@ -301,6 +304,9 @@ class App:
         if self.state.overlay == "results":
             self._results_key(ev, now)
             return
+        if self.state.overlay == "random":
+            self._random_key(ev)
+            return
         if self.state.paused:
             return
         if ev.key in ("shift", "ctrl", "alt", "win", "capslock", "numlock", "menu"):
@@ -439,6 +445,9 @@ class App:
         if key == "f4":
             self.toggle_articles()
             return True
+        if key == "f5":
+            self.open_random()
+            return True
         if key == "f2":
             self.advance()
             return True
@@ -485,6 +494,69 @@ class App:
             self.state.history_offset = 0
             self.state.overlay = "history"
         self.state._dirty = True
+
+    def open_random(self) -> None:
+        if not self.state.library_articles:
+            self.state.set_message("文章库为空")
+            return
+        self.state.overlay = None if self.state.overlay == "random" else "random"
+        self.state._dirty = True
+
+    def _random_adjust(self, delta: int) -> None:
+        self.cfg.random_chars = max(20, min(5000, self.cfg.random_chars + delta))
+        save_layout(self.cfg)
+        self.state._dirty = True
+
+    def _random_key(self, ev: KeyEvent) -> None:
+        if not ev.down or ev.repeat:
+            return
+        key = ev.key
+        if key == "esc":
+            self.state.overlay = None
+            self.state._dirty = True
+        elif key == "enter":
+            self.draw_random()
+        elif key in ("left", "right", "up", "down"):
+            step = {
+                "left": -10,
+                "right": 10,
+                "down": -50,
+                "up": 50,
+            }[key]
+            self._random_adjust(step)
+
+    def draw_random(self) -> None:
+        picked = random_passage(
+            self.state.library_articles, self.cfg.random_chars, self._rng
+        )
+        if picked is None:
+            self.state.set_message("没有足够长的文章")
+            return
+        source, text = picked
+        article = Article(
+            title=f"{source.title} · 随机{len(text)}字",
+            text=text,
+            source=source.source,
+            category="随机",
+            article_id=f"random-{int(time.time() * 1000)}",
+        )
+        self.state.overlay = None
+        self.load_passage(article, text)
+        save_layout(self.cfg)
+
+    def load_passage(self, article: Article, text: str) -> None:
+        if not text.strip():
+            self.state.set_message("文段为空")
+            return
+        self.state.article = article
+        self.state.segment_total = 1
+        self.state.reset_run(text, 0)
+        self._reset_ime_group()
+        self.state.started_wall = time.time()
+        self.state.started_perf = time.perf_counter()
+        self.state.now = self.state.started_perf
+        self._saved = False
+        self.state.set_message(f"随机文段：{len(text)} 字")
 
     def open_articles(self) -> None:
         if self.state.overlay == "articles":
@@ -716,6 +788,15 @@ class App:
             self.state.prompt_scroll = 0
             self.state._dirty = True
             return
+        if action == "random":
+            self.open_random()
+            return
+        if action == "random_adjust":
+            self._random_adjust(int(hit.payload))
+            return
+        if action == "random_draw":
+            self.draw_random()
+            return
         if action == "close":
             self.state.overlay = None
             self.state._dirty = True
@@ -937,6 +1018,9 @@ class App:
 
     def advance(self) -> None:
         """Go to the next segment of this article, else pick a new article."""
+        if self.state.article.article_id.startswith("random-"):
+            self.draw_random()
+            return
         segs = self.state.article.segments(self.cfg.segment_chars)
         nxt = self.state.segment_index + 1
         if nxt < len(segs):

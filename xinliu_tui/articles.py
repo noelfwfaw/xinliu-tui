@@ -17,6 +17,8 @@ import unicodedata
 
 _ZW = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u200e\u200f\ufeff"), None)
 _WS_RE = re.compile(r"\s+")
+_SENTENCE_ENDS = "。！？!?…"
+_CLAUSE_ENDS = "，,；;：:、"
 
 
 def normalize_text(text: str, *, keep_paragraphs: bool = False) -> str:
@@ -75,6 +77,58 @@ def split_segments(text: str, max_chars: int = 320) -> list[str]:
     if buf.strip():
         parts.append(buf.strip())
     return [p for p in parts if p]
+
+
+def random_passage(
+    articles: list[Article] | tuple[Article, ...],
+    chars: int = 100,
+    rng: random.Random | None = None,
+) -> tuple[Article, str] | None:
+    """Pick a random ~chars-long passage from a random article.
+
+    Starts and ends on sentence boundaries where possible, so the target is a
+    readable excerpt rather than a cut through the middle of a sentence.
+    """
+    rng = rng or random.Random()
+    target = max(20, min(5000, int(chars or 100)))
+    pool = [a for a in articles if a.text and len(a.text) >= max(20, target // 2)]
+    if not pool:
+        pool = [a for a in articles if a.text.strip()]
+    if not pool:
+        return None
+    article = rng.choice(pool)
+    text = article.text
+    n = len(text)
+    if n <= target:
+        return article, text
+
+    starts = [0]
+    for i, ch in enumerate(text):
+        if ch in _SENTENCE_ENDS and i + 1 < n:
+            j = i + 1
+            while j < n and text[j] == " ":
+                j += 1
+            if j < n:
+                starts.append(j)
+    room = max(20, int(target * 0.6))
+    valid = [s for s in starts if n - s >= room]
+    start = rng.choice(valid) if valid else 0
+
+    ideal = start + target
+    ends = [
+        i + 1
+        for i, ch in enumerate(text)
+        if ch in _SENTENCE_ENDS and i + 1 > start
+    ]
+    choices = [e for e in ends if start + room <= e <= start + int(target * 1.6)]
+    if choices:
+        end = min(choices, key=lambda e: abs(e - ideal))
+    else:
+        end = min(n, max(start + room, ideal))
+    passage = text[start:end].strip()
+    if len(passage) < room:
+        passage = text[start : min(n, start + target)].strip()
+    return article, passage
 
 
 def _decode(raw: bytes) -> str:
