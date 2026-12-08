@@ -95,6 +95,8 @@ class App:
         self._last_saved_size: tuple[int, int] | None = None
         self._last_size_check = 0.0
         self._fkey_t: dict[str, float] = {}
+        self._ime_visual_last = 0.0
+        self._ime_visual_start = 0.0
 
     # -- public --------------------------------------------------------
     def run(self) -> None:
@@ -217,8 +219,24 @@ class App:
                     and self.state.overlay is None
                 )
                 min_interval = 1.0 / max(1, self.cfg.refresh_hz)
-                dirty = (self.state._dirty or timer_due) and (
-                    now - self._last_render >= min_interval
+                recent_ime = (
+                    self._ime_visual_last > 0
+                    and now - self._ime_visual_last < 0.03
+                )
+                long_burst = (
+                    self._ime_visual_start > 0
+                    and now - self._ime_visual_start >= 0.15
+                )
+                ime_burst = recent_ime and not long_burst
+                urgent = (
+                    self._ime_visual_last > 0
+                    and not recent_ime
+                    and self.state._dirty
+                )
+                dirty = (
+                    (self.state._dirty or timer_due)
+                    and not ime_burst
+                    and (urgent or now - self._last_render >= min_interval)
                 )
                 if dirty:
                     w, h = self.backend.size()
@@ -228,6 +246,9 @@ class App:
                     self.state._dirty = False
                     self._last_render = now
                     screen.update(layout, self._pending_width, self._pending_height)
+                    if urgent:
+                        self._ime_visual_last = 0.0
+                        self._ime_visual_start = 0.0
         finally:
             try:
                 if self._pending_width and self._pending_height:
@@ -412,6 +433,9 @@ class App:
     def _handle_ime_text(self, ev: KeyEvent, now: float) -> None:
         if not ev.down or not ev.char or not is_printable_char(ev.char):
             return
+        if not self._ime_visual_start or ev.t - self._ime_visual_last > 0.12:
+            self._ime_visual_start = ev.t
+        self._ime_visual_last = ev.t
         if self.state.engine is None:
             gap = ev.t - self._ime_group_last if self._ime_group else 0.0
             if self._ime_group and gap > self._ime_gap:
