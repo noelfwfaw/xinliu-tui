@@ -130,6 +130,32 @@ class AppFlowTests(unittest.TestCase):
         self.assertEqual(app.state.session.pos, 1)
         self.assertFalse(app.state.tracker.busy)
 
+    def test_ime_commits_are_grouped_into_words(self):
+        cfg = Config(save_history=False).normalized()
+        lib = ArticleLibrary([])
+        art = Article("我们", "我们")
+        console = Console(theme=rich_theme(get_palette(cfg.theme)))
+        app = App(console, cfg, art, art.text, 0, 1, backend=FakeInput(), library=lib)
+        t = 1.0
+        for ch in "我们":
+            app.handle(KeyEvent(1, t, True, 0xE7, 0, ch, ch, injected=True), t)
+            t += 0.05
+        self.assertTrue(app.state.session.finished)
+        self.assertEqual(app.state.session.daci_override, 1)
+        self.assertEqual(app.state.session.daci_chars_override, 2)
+
+    def test_separate_single_character_commits_are_not_words(self):
+        cfg = Config(save_history=False).normalized()
+        lib = ArticleLibrary([])
+        art = Article("我们", "我们")
+        console = Console(theme=rich_theme(get_palette(cfg.theme)))
+        app = App(console, cfg, art, art.text, 0, 1, backend=FakeInput(), library=lib)
+        for t, ch in ((1.0, "我"), (1.5, "们")):
+            app.handle(KeyEvent(1, t, True, 0xE7, 0, ch, ch, injected=True), t)
+        self.assertTrue(app.state.session.finished)
+        self.assertEqual(app.state.session.daci_override, 0)
+        self.assertEqual(app.state.session.daci_chars_override, 0)
+
     def test_history_row_reloads_article(self):
         import json
         import tempfile

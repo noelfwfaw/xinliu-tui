@@ -496,13 +496,16 @@ def _footer(state: AppState, width: int, height: int) -> RenderableType:
 
     line2 = Text()
     x = 0
+    # Without candidates the status line above is not interactive, so give the
+    # toolbar a two-row hit zone; a one-row coordinate error then still clicks.
+    toolbar_top = height - 2 if not (eng is not None and eng.candidates) else height - 1
     for label, action in _tool_buttons(state):
         cell = f" {label} "
         w = cell_len(cell)
         if x + w > width:
             break
         line2.append(cell, style="button")
-        state.hits.append(Hit(x, height - 1, x + w, height, action))
+        state.hits.append(Hit(x, toolbar_top, x + w, height, action))
         x += w + 1
         line2.append(" ")
     return Group(line1, line2)

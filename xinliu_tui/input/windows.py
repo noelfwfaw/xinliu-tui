@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.wintypes as wintypes
+import logging
 import os
 import sys
 import time
@@ -305,11 +306,28 @@ class WindowsConsoleInput(InputBackend):
         # Console mouse coordinates are screen-buffer coordinates; hit boxes
         # are viewport-relative.  Subtract the visible window origin so clicks
         # on the bottom toolbar work even when the terminal keeps scrollback.
+        # Some hosts already report viewport-relative cells; only shift when
+        # the raw cell lies inside the buffer window.
+        raw_x, raw_y = x, y
         info = CONSOLE_SCREEN_BUFFER_INFO()
         h_out = getattr(self, "_h_out", None)
         if h_out and _k32.GetConsoleScreenBufferInfo(h_out, ctypes.byref(info)):
-            x -= int(info.srWindow.Left)
-            y -= int(info.srWindow.Top)
+            left, top = int(info.srWindow.Left), int(info.srWindow.Top)
+            if left <= raw_x <= int(info.srWindow.Right):
+                x = raw_x - left
+            if top <= raw_y <= int(info.srWindow.Bottom):
+                y = raw_y - top
+            logging.getLogger("xinliu").debug(
+                "mouse raw=(%s,%s) window=(%s,%s)-(%s,%s) -> (%s,%s)",
+                raw_x,
+                raw_y,
+                left,
+                top,
+                int(info.srWindow.Right),
+                int(info.srWindow.Bottom),
+                x,
+                y,
+            )
         shift = bool(ctrl_state & SHIFT_PRESSED)
         ctrl = bool(ctrl_state & (LEFT_CTRL_PRESSED | RIGHT_CTRL_PRESSED))
         alt = bool(ctrl_state & (LEFT_ALT_PRESSED | RIGHT_ALT_PRESSED))

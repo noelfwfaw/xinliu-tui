@@ -68,7 +68,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--hook-all", action="store_true", help="不检查前台窗口标题，记录所有物理按键（排障用）")
     p.add_argument("--auto-commit", metavar="LIST", help="前缀短码延迟上屏的码长，例如 1,3,4")
     p.add_argument("--auto-delay", type=int, metavar="MS", help="前缀短码等待下一击的毫秒数（默认 500）")
-    p.add_argument("--ime-gap", type=int, metavar="MS", help="连续上屏字符合并为一个词的时间窗（默认 120ms）")
+    p.add_argument("--ime-gap", type=int, metavar="MS", help="连续上屏字符合并为一个词的时间窗（默认 200ms）")
     p.add_argument("--max-candidates", type=int, help="候选显示数量")
     p.add_argument("--theme", choices=sorted(PALETTES), help="配色")
     p.add_argument("--gap", type=int, help="并击合并阈值（毫秒）")

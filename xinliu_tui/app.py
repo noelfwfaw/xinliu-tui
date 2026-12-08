@@ -275,7 +275,7 @@ class App:
             self._typing_key(ev, now)
 
     def _handle_hook_key(self, ev: KeyEvent, now: float) -> None:
-        if ev.injected or ev.is_modifier or ev.repeat:
+        if ev.injected or ev.is_modifier or ev.repeat or ev.ctrl or ev.alt:
             return
         if ev.down:
             if self.state.hook_warning:
@@ -295,10 +295,12 @@ class App:
             # produce text there.
             return
         if ev.key == "backspace":
+            self._flush_ime_group()
             self.state.session.backspace(ev.t)
             self.state._dirty = True
             return
         if ev.key == "enter":
+            self._flush_ime_group()
             self.state.session.enter(ev.t)
             self._after_char()
             return
@@ -550,8 +552,20 @@ class App:
 
     def _hit_at(self, x: int, y: int):
         # Some console hosts report one-based or border-offset cells.  Try the
-        # exact cell first, then the common one-cell variants.
-        for dx, dy in ((0, 0), (-1, -1), (0, -1), (-1, 0)):
+        # exact cell first, then the neighbouring cells; the toolbar sits on
+        # the bottom row, where a one-row error is the common failure.
+        offsets = (
+            (0, 0),
+            (0, -1),
+            (0, 1),
+            (-1, 0),
+            (1, 0),
+            (-1, -1),
+            (1, -1),
+            (-1, 1),
+            (1, 1),
+        )
+        for dx, dy in offsets:
             px, py = x + dx, y + dy
             for hit in reversed(self.state.hits):
                 if hit.contains(px, py):

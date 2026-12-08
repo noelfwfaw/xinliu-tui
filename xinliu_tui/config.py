@@ -21,7 +21,7 @@ class Config:
     chord_gap_ms: int = 60
     chord_max_span_ms: int = 120
     stroke_timeout_ms: int = 2500
-    ime_word_gap_ms: int = 120
+    ime_word_gap_ms: int = 200
     # ui
     theme: str = "classic"
     show_side_panel: bool = True

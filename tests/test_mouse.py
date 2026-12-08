@@ -17,11 +17,19 @@ class MouseHitTests(unittest.TestCase):
         actions = self.actions(state)
         for action in ("articles", "history", "restart", "save", "quit", "help", "chord_detail"):
             self.assertIn(action, actions)
-        # The toolbar lives on the last screen row.
+        # The toolbar lives on the last screen row, with a one-row hit margin
+        # above it when the status line has no candidates.
         toolbar = [h for h in state.hits if h.action == "restart"]
         self.assertTrue(toolbar)
-        self.assertEqual(toolbar[0].y0, 37)
         self.assertEqual(toolbar[0].y1, 38)
+        self.assertIn(toolbar[0].y0, (36, 37))
+
+    def test_toolbar_zone_reaches_bottom_rows(self):
+        state = make_state()
+        build_layout(state, 120, 38)
+        restart = next(h for h in state.hits if h.action == "restart")
+        self.assertTrue(restart.contains(restart.x0, 36))
+        self.assertTrue(restart.contains(restart.x0, 37))
 
     def test_candidate_hits(self):
         state = make_state()

@@ -226,7 +226,7 @@ xinliu --mode chord --sulubao "D:\...\速录宝平台..."
 chord_gap_ms = 60
 chord_max_span_ms = 120
 stroke_timeout_ms = 2500
-ime_word_gap_ms = 120
+ime_word_gap_ms = 200
 segment_chars = 320
 target_speed = 0
 
