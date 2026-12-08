@@ -20,6 +20,7 @@ from rich.cells import cell_len
 from pathlib import Path
 
 from . import __app_name__, __app_name_en__, __tagline__
+from .articles import SEGMENT_SIZES
 from .chords import ChordStats, summarize_hands, hand_balance_best
 from .config import Config
 from .dicts import code_hint, word_color_styles
@@ -170,8 +171,14 @@ def _header(state: AppState, width: int) -> RenderableType:
     left.append(__app_name__, style="title")
     left.append(f"  {__app_name_en__} ", style="dim")
     left.append("  ")
-    left.append(state.article.title, style="accent2")
-    left.append(f"  第{state.segment_index + 1}/{state.segment_total}段", style="dim")
+    heading = state.article.title
+    if state.overlay == "article_setup" and state.pending_article is not None:
+        heading = state.pending_article.title
+    left.append(heading, style="accent2")
+    if state.overlay == "article_setup":
+        left.append("  选择开始方式", style="dim")
+    else:
+        left.append(f"  第{state.segment_index + 1}/{state.segment_total}段", style="dim")
     if state.mode == "direct":
         mode = "直打"
         if state.hook_active:
@@ -179,7 +186,7 @@ def _header(state: AppState, width: int) -> RenderableType:
     else:
         mode = f"码表·{state.scheme_name}"
     left.append(f"  [{mode}]", style="warning")
-    if state.hint_enabled and state.hint_words:
+    if state.hint_enabled and state.hint_words and state.overlay is None:
         hint = code_hint(
             state.segment,
             state.session.pos,
@@ -485,6 +492,7 @@ def _tool_buttons(state: AppState) -> list[tuple[str, str]]:
         "web",
         "dicts",
         "detail",
+        "article_setup",
     ):
         return [("返回", "close"), ("帮助", "help"), ("文章", "articles"), ("退出", "quit")]
     if state.overlay == "results":
@@ -826,7 +834,7 @@ def _help_panel() -> Panel:
         ("Tab / Ctrl+R", "重打本段"),
         ("F2", "下一段 / 换文"),
         ("F3", "历史成绩"),
-        ("F4", "文章库（可点击载入）"),
+        ("F4", "文章库（选全文/分段，长篇可续打）"),
         ("F5", "随机联网抽一段"),
         ("F9", "随机字数设置"),
         ("F6", "网络文章（粘贴链接抓取，仅本次内存）"),
@@ -1284,6 +1292,158 @@ def _detail_panel(state: AppState, body_height: int = 30) -> Panel:
     )
 
 
+def _article_setup_panel(
+    state: AppState, top: int, width: int, height: int
+) -> Panel:
+    article = state.pending_article
+    if article is None:
+        return Panel(
+            Align.center(Text("没有待开始的文章", style="dim"), vertical="middle"),
+            title=Text("开始文章", style="title"),
+            border_style="accent",
+            box=box.ROUNDED,
+        )
+    lines: list[RenderableType] = []
+
+    def add_button(
+        line: Text,
+        x: int,
+        row: int,
+        label: str,
+        action: str,
+        payload: object = None,
+        selected: bool = False,
+    ) -> int:
+        cell = f" {label} "
+        w = cell_len(cell)
+        line.append(cell, style="button_accent" if selected else "button")
+        state.hits.append(
+            Hit(x, top + 1 + row, x + w, top + 2 + row, action, payload)
+        )
+        return x + w + 1
+
+    total = max(1, int(state.pending_total or 1))
+    unit = "字"
+    if state.pending_full:
+        plan = f"一次打全文 · {article.length:,} 字"
+    else:
+        plan = (
+            f"分段 {state.pending_size} 字/段 · 约 {total} 段 · "
+            f"全文 {article.length:,} 字"
+        )
+    lines.append(Text(article.title, style="accent2"))
+    lines.append(Text(plan, style="dim"))
+    if state.pending_full and article.length > 20000:
+        lines.append(
+            Text(
+                "提示：全文过长时滚动可能变慢，长篇小说建议用分段。",
+                style="warning",
+            )
+        )
+    lines.append(Text(""))
+
+    row = len(lines)
+    mode = Text("方式  ", style="label")
+    x = 6
+    x = add_button(
+        mode,
+        x,
+        row,
+        "一次打全文",
+        "article_mode",
+        "full",
+        selected=state.pending_full,
+    )
+    add_button(
+        mode,
+        x,
+        row,
+        "分段",
+        "article_mode",
+        "segment",
+        selected=not state.pending_full,
+    )
+    lines.append(mode)
+
+    if not state.pending_full:
+        row = len(lines)
+        sizes = Text("每段  ", style="label")
+        x = 6
+        for size in SEGMENT_SIZES:
+            x = add_button(
+                sizes,
+                x,
+                row,
+                f"{size}字",
+                "article_size",
+                size,
+                selected=size == state.pending_size,
+            )
+        lines.append(sizes)
+
+    previous = state.pending_progress
+    if previous and not state.pending_full:
+        lines.append(Text(""))
+        prev_index = int(previous.get("index") or 0)
+        prev_total = int(previous.get("total") or 0)
+        prev_size = int(previous.get("segment_chars") or 0)
+        done = prev_total > 0 and prev_index >= prev_total
+        if done:
+            info = f"上次已读完（{prev_total} 段）"
+        else:
+            info = (
+                f"上次打到第 {prev_index + 1}"
+                f"{'/' + str(prev_total) if prev_total else ''} 段"
+                f"（{prev_size} 字/段）"
+            )
+        lines.append(Text(info, style="warning" if not done else "dim"))
+        row = len(lines)
+        action = Text("继续  ", style="label")
+        x = 6
+        if not done:
+            x = add_button(
+                action,
+                x,
+                row,
+                f"继续第 {prev_index + 1} 段",
+                "article_resume",
+                True,
+                selected=state.pending_resume,
+            )
+        add_button(
+            action,
+            x,
+            row,
+            "从第 1 段开始",
+            "article_resume",
+            False,
+            selected=not state.pending_resume,
+        )
+        lines.append(action)
+
+    lines.append(Text(""))
+    row = len(lines)
+    start = Text("")
+    x = 2
+    x = add_button(start, x, row, "开始", "article_start", None, selected=True)
+    add_button(start, x, row, "取消", "close")
+    lines.append(start)
+    lines.append(Text(""))
+    lines.append(
+        Text(
+            "Enter 开始 · ←/→ 改分段字数 · ↑/↓ 切换全文/分段 · R 继续/从头 · Esc 取消",
+            style="dim",
+        )
+    )
+    return Panel(
+        Group(*lines),
+        title=Text(f"开始文章 · {article.title}", style="title"),
+        border_style="accent",
+        box=box.ROUNDED,
+        padding=(0, 1),
+    )
+
+
 def _history_panel(state: AppState, top: int, width: int, height: int) -> Panel:
     rows = max(1, height - 3)
     total = len(state.history)
@@ -1598,6 +1758,9 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
         return root
     if state.overlay == "articles":
         body.update(_articles_panel(state, body_top, width, body_height))
+        return root
+    if state.overlay == "article_setup":
+        body.update(_article_setup_panel(state, body_top, width, body_height))
         return root
     if state.overlay == "random":
         body.update(_random_panel(state, body_top, width))

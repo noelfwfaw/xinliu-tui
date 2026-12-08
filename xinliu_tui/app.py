@@ -13,7 +13,13 @@ import time
 from rich.console import Console
 from rich.cells import cell_len
 
-from .articles import Article, ArticleLibrary, random_passage
+from .articles import (
+    Article,
+    ArticleLibrary,
+    SEGMENT_SIZES,
+    closest_segment_size,
+    random_passage,
+)
 from .chords import ChordTracker
 from .clipboard import copy_text
 from .config import Config, load_saved_window, save_layout
@@ -21,6 +27,7 @@ from .dicts import DEFAULT_DICT_DIR, HintDict, code_hint, discover_dict_files
 from .events import KeyEvent, MouseEvent, ResizeEvent, is_printable_char
 from .history import build_record, index_entry, load_index, load_totals, save_session
 from .input.base import FakeInput, InputBackend, InputUnavailable
+from .progress import article_key, get_progress, progress_index, save_progress
 from .render import build_layout
 from .screen import AnsiScreen
 from .schemes.engine import CodeInputEngine, EngineResult
@@ -281,6 +288,8 @@ class App:
         self._print_exit()
 
     def close(self) -> None:
+        if not self.state.finished:
+            self._remember_progress(self.state.segment_index)
         self._quit = True
 
     # -- events --------------------------------------------------------
@@ -372,6 +381,9 @@ class App:
             # Keep the finished text stable; F2/Tab/Ctrl+R still work above.
             return
         if self.state.overlay in ("help", "chords", "detail"):
+            return
+        if self.state.overlay == "article_setup":
+            self._article_setup_key(ev)
             return
         if self.state.overlay == "history":
             self._history_key(ev)
@@ -606,6 +618,8 @@ class App:
     def request_quit(self) -> None:
         if self.state.session.pos and not self._saved:
             self.save(auto=True)
+        if not self.state.finished:
+            self._remember_progress(self.state.segment_index)
         self._quit = True
 
     def open_history_detail(self, index: int) -> None:
@@ -713,7 +727,15 @@ class App:
             return
         self.state.article = article
         self.state.segment_total = 1
+        self.state.segment_offset = 0
+        self.state.run_full = True
+        self.state.run_segment_chars = 0
+        self.state.progress_key = ""
         self.state.reset_run(text, 0)
+        self.state.segment_offset = 0
+        self.state.run_full = True
+        self.state.run_segment_chars = 0
+        self.state.progress_key = ""
         self._reset_ime_group()
         self.state.started_wall = time.time()
         self.state.started_perf = time.perf_counter()
@@ -956,6 +978,28 @@ class App:
 
     def toggle_articles(self) -> None:
         self.open_articles()
+
+    def _article_setup_key(self, ev: KeyEvent) -> None:
+        if not ev.down or ev.repeat:
+            return
+        key = ev.key
+        if key in ("left", "h", "pageup"):
+            self._step_pending_size(-1)
+        elif key in ("right", "l", "pagedown"):
+            self._step_pending_size(1)
+        elif key in ("up", "down"):
+            self._set_pending_mode(not self.state.pending_full)
+        elif key == "f":
+            self._set_pending_mode(True)
+        elif key == "g":
+            self._set_pending_mode(False)
+        elif key == "r":
+            self._toggle_pending_resume()
+        elif key in ("enter", "space"):
+            self._start_pending_article()
+        else:
+            return
+        self.state._dirty = True
 
     def _articles_key(self, ev: KeyEvent) -> None:
         if not ev.down or ev.repeat:
@@ -1223,6 +1267,20 @@ class App:
         if action == "article_open":
             self._load_article_at(int(hit.payload))
             return
+        if action == "article_mode":
+            self._set_pending_mode(str(hit.payload) == "full")
+            return
+        if action == "article_size":
+            self._set_pending_size(int(hit.payload))
+            return
+        if action == "article_resume":
+            if self.state.pending_progress:
+                self.state.pending_resume = bool(hit.payload)
+                self.state._dirty = True
+            return
+        if action == "article_start":
+            self._start_pending_article()
+            return
         if action == "history_load":
             self._load_history_at(int(hit.payload))
             return
@@ -1294,7 +1352,212 @@ class App:
 
     def _load_article_at(self, index: int) -> None:
         if 0 <= index < len(self.state.articles):
-            self.load_article(self.state.articles[index])
+            self.open_article_setup(self.state.articles[index])
+
+    def _article_tracked(self, article: Article) -> bool:
+        if article.category in ("web", "历史"):
+            return False
+        return not article.article_id.startswith(
+            ("web-", "random-", "history-")
+        )
+
+    def _pending_segments(self) -> list[str]:
+        article = self.state.pending_article
+        if article is None:
+            return []
+        if self.state.pending_full:
+            return [article.text] if article.text else []
+        return article.segments(self.state.pending_size)
+
+    def open_article_setup(self, article: Article) -> None:
+        if not article.text.strip():
+            self.state.set_message("文章为空")
+            return
+        key = article_key(article) if self._article_tracked(article) else ""
+        previous = get_progress(self.cfg, key) if key else None
+        full = self.cfg.article_mode == "full"
+        size = closest_segment_size(self.cfg.segment_chars)
+        if previous:
+            full = previous.get("mode") == "full"
+            size = closest_segment_size(previous.get("segment_chars") or size)
+        total = 1 if full else len(article.segments(size))
+        done = bool(
+            previous
+            and int(previous.get("total") or 0) > 0
+            and int(previous.get("index") or 0) >= int(previous["total"])
+        )
+        self.state.pending_article = article
+        self.state.pending_full = full
+        self.state.pending_size = size
+        self.state.pending_total = max(1, total)
+        self.state.pending_progress = previous
+        self.state.pending_resume = bool(previous) and not full and not done
+        self.state.overlay = "article_setup"
+        self.state._dirty = True
+
+    def _set_pending_mode(self, full: bool) -> None:
+        article = self.state.pending_article
+        if article is None:
+            return
+        self.state.pending_full = full
+        self.state.pending_total = (
+            1
+            if full
+            else max(1, len(article.segments(self.state.pending_size)))
+        )
+        previous = self.state.pending_progress
+        if full:
+            self.state.pending_resume = False
+        elif previous:
+            total = int(previous.get("total") or 0)
+            index = int(previous.get("index") or 0)
+            self.state.pending_resume = not (total > 0 and index >= total)
+        self.state._dirty = True
+
+    def _set_pending_size(self, size: int) -> None:
+        article = self.state.pending_article
+        if article is None:
+            return
+        self.state.pending_size = closest_segment_size(size)
+        self.state.pending_total = max(
+            1, len(article.segments(self.state.pending_size))
+        )
+        self.state._dirty = True
+
+    def _step_pending_size(self, step: int) -> None:
+        current = self.state.pending_size
+        try:
+            index = SEGMENT_SIZES.index(current)
+        except ValueError:
+            index = SEGMENT_SIZES.index(closest_segment_size(current))
+        index = max(0, min(len(SEGMENT_SIZES) - 1, index + step))
+        self._set_pending_size(SEGMENT_SIZES[index])
+
+    def _toggle_pending_resume(self) -> None:
+        if not self.state.pending_progress:
+            return
+        self.state.pending_resume = not self.state.pending_resume
+        self.state._dirty = True
+
+    def _start_pending_article(self) -> None:
+        article = self.state.pending_article
+        if article is None:
+            return
+        full = self.state.pending_full
+        size = self.state.pending_size
+        segments = self._pending_segments()
+        if not segments:
+            self.state.set_message("文章为空")
+            return
+        start = 0
+        if not full and self.state.pending_resume and self.state.pending_progress:
+            start = progress_index(
+                self.state.pending_progress, segments, size
+            )
+        start = max(0, min(start, len(segments) - 1))
+        offset = sum(len(part) for part in segments[:start])
+        key = (
+            article_key(article) if self._article_tracked(article) else ""
+        )
+        previous = self.state.pending_progress or {}
+        self.cfg.segment_chars = size
+        self.cfg.article_mode = "full" if full else "segment"
+        save_layout(self.cfg)
+        self.state.pending_article = None
+        self.state.pending_progress = None
+        self.state.pending_resume = False
+        self._start_segments(
+            article,
+            segments,
+            start,
+            offset,
+            full=full,
+            size=size,
+            progress_key=key,
+            remember=True,
+        )
+        if full and key:
+            # Keep the old segment bookmark but remember that this article was
+            # last opened as a full text.
+            save_progress(
+                self.cfg,
+                key,
+                index=int(previous.get("index") or 0),
+                offset=int(previous.get("offset") or 0),
+                segment_chars=closest_segment_size(
+                    previous.get("segment_chars") or size
+                ),
+                total=max(1, int(previous.get("total") or 1)),
+                mode="full",
+                title=article.title,
+            )
+
+    def _start_segments(
+        self,
+        article: Article,
+        segments: list[str],
+        index: int,
+        offset: int,
+        *,
+        full: bool,
+        size: int,
+        progress_key: str,
+        remember: bool,
+    ) -> None:
+        self.state.article = article
+        self.state.segment_total = len(segments)
+        self.state.run_full = full
+        self.state.run_segment_chars = len(article.text) if full else size
+        self.state.progress_key = progress_key if remember else ""
+        self.state.segment_offset = offset
+        self.state.reset_run(segments[index], index)
+        self.state.segment_offset = offset
+        self.state.run_full = full
+        self.state.run_segment_chars = len(article.text) if full else size
+        self.state.progress_key = progress_key if remember else ""
+        self._reset_ime_group()
+        self.state.started_wall = time.time()
+        self.state.started_perf = time.perf_counter()
+        self.state.now = self.state.started_perf
+        self._saved = False
+        if remember and progress_key and not full:
+            save_progress(
+                self.cfg,
+                progress_key,
+                index=index,
+                offset=offset,
+                segment_chars=size,
+                total=len(segments),
+                mode="segment",
+                title=article.title,
+            )
+        if full:
+            self.state.set_message(f"全文：{article.title}（{len(article.text)} 字）")
+        else:
+            self.state.set_message(
+                f"{article.title} · 第 {index + 1}/{len(segments)} 段"
+            )
+
+    def _remember_progress(self, index: int | None = None) -> None:
+        if not self.state.progress_key or self.state.run_full:
+            return
+        if index is None:
+            index = self.state.segment_index
+            offset = self.state.segment_offset
+        else:
+            offset = self.state.segment_offset
+            if index > self.state.segment_index:
+                offset += len(self.state.segment)
+        save_progress(
+            self.cfg,
+            self.state.progress_key,
+            index=index,
+            offset=offset,
+            segment_chars=self.state.run_segment_chars,
+            total=self.state.segment_total,
+            mode="segment",
+            title=self.state.article.title,
+        )
 
     def _load_history_at(self, index: int) -> None:
         if not (0 <= index < len(self.state.history)):
@@ -1471,6 +1734,7 @@ class App:
                 self.save(auto=True)
             if self.state.history:
                 self.state.set_message("完成 · 成绩已加入下方历史 · 点击行看详情", 6.0)
+            self._remember_progress(self.state.segment_index + 1)
         self.state._dirty = True
 
     # -- actions -------------------------------------------------------
@@ -1494,16 +1758,40 @@ class App:
         if self.state.article.article_id.startswith(("random-", "web-")):
             self.draw_random()
             return
-        segs = self.state.article.segments(self.cfg.segment_chars)
+        size = self.state.run_segment_chars or self.cfg.segment_chars
+        segs = (
+            [self.state.article.text]
+            if self.state.run_full
+            else self.state.article.segments(size)
+        )
         nxt = self.state.segment_index + 1
         if nxt < len(segs):
+            offset = self.state.segment_offset + len(self.state.segment)
+            full = self.state.run_full
+            key = self.state.progress_key
+            run_size = size
             self.state.segment_total = len(segs)
             self.state.reset_run(segs[nxt], nxt)
+            self.state.segment_offset = offset
+            self.state.run_full = full
+            self.state.run_segment_chars = run_size
+            self.state.progress_key = key
             self._reset_ime_group()
             self.state.started_wall = time.time()
             self.state.started_perf = time.perf_counter()
             self.state.now = self.state.started_perf
             self._saved = False
+            if key and not full:
+                save_progress(
+                    self.cfg,
+                    key,
+                    index=nxt,
+                    offset=offset,
+                    segment_chars=run_size,
+                    total=len(segs),
+                    mode="segment",
+                    title=self.state.article.title,
+                )
             self.state.set_message(f"第 {nxt + 1}/{len(segs)} 段")
             return
         if not self.library:
@@ -1517,19 +1805,33 @@ class App:
         art = self.library.pick()
         self.load_article(art)
 
-    def load_article(self, article: Article) -> None:
-        segs = article.segments(self.cfg.segment_chars)
-        if not segs:
+    def load_article(
+        self,
+        article: Article,
+        *,
+        full: bool = False,
+        segment_chars: int | None = None,
+        start_index: int = 0,
+        remember: bool = False,
+    ) -> None:
+        size = max(50, int(segment_chars or self.cfg.segment_chars))
+        segments = [article.text] if full else article.segments(size)
+        if not segments:
             self.state.set_message("文章为空")
             return
-        self.state.article = article
-        self.state.segment_total = len(segs)
-        self.state.reset_run(segs[0], 0)
-        self._reset_ime_group()
-        self.state.started_wall = time.time()
-        self.state.started_perf = time.perf_counter()
-        self.state.now = self.state.started_perf
-        self._saved = False
+        index = max(0, min(int(start_index), len(segments) - 1))
+        offset = sum(len(part) for part in segments[:index])
+        key = article_key(article) if remember and self._article_tracked(article) else ""
+        self._start_segments(
+            article,
+            segments,
+            index,
+            offset,
+            full=full,
+            size=size,
+            progress_key=key,
+            remember=remember,
+        )
         self.state.set_message(f"已载入：{article.title}")
 
     def pause(self, now: float) -> None:

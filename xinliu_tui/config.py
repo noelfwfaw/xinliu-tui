@@ -33,7 +33,8 @@ class Config:
     # text
     articles_dir: str = ""
     target_speed: float = 0.0
-    segment_chars: int = 320
+    segment_chars: int = 200
+    article_mode: str = "segment"  # full | segment
     random_chars: int = 100
     hint_dict: str = ""
     hint_enabled: bool = True
@@ -80,6 +81,8 @@ class Config:
         self.stroke_timeout_ms = max(500, min(10000, int(self.stroke_timeout_ms)))
         self.ime_word_gap_ms = max(20, min(1000, int(self.ime_word_gap_ms)))
         self.random_chars = max(20, min(5000, int(self.random_chars)))
+        self.segment_chars = max(50, min(20000, int(self.segment_chars)))
+        self.article_mode = "full" if str(self.article_mode) == "full" else "segment"
         self.dict_dir = _expand(self.dict_dir) if self.dict_dir else ""
         self.refresh_hz = max(5, min(60, int(self.refresh_hz)))
         self.prompt_rows = max(0, min(80, int(self.prompt_rows)))
@@ -103,6 +106,7 @@ class Config:
             f"stroke_timeout_ms = {self.stroke_timeout_ms}",
             f"ime_word_gap_ms = {self.ime_word_gap_ms}",
             f"segment_chars = {self.segment_chars}",
+            f"article_mode = {q(self.article_mode)}",
             f"random_chars = {self.random_chars}",
             f"hint_dict = {q(self.hint_dict)}",
             f"hint_enabled = {str(self.hint_enabled).lower()}",
@@ -159,6 +163,10 @@ def load_saved_layout(cfg: Config) -> Config:
         cfg.input_rows = int(data["input_rows"])
     if data.get("random_chars") is not None:
         cfg.random_chars = int(data["random_chars"])
+    if data.get("segment_chars") is not None:
+        cfg.segment_chars = int(data["segment_chars"])
+    if data.get("article_mode") is not None:
+        cfg.article_mode = str(data["article_mode"])
     if data.get("hint_dict") is not None:
         cfg.hint_dict = str(data["hint_dict"])
     if data.get("hint_enabled") is not None:
@@ -187,6 +195,8 @@ def save_layout(
     data["prompt_rows"] = int(cfg.prompt_rows)
     data["input_rows"] = int(cfg.input_rows)
     data["random_chars"] = int(cfg.random_chars)
+    data["segment_chars"] = int(cfg.segment_chars)
+    data["article_mode"] = str(cfg.article_mode)
     data["hint_dict"] = str(cfg.hint_dict)
     data["hint_enabled"] = bool(cfg.hint_enabled)
     if window is not None:
@@ -218,6 +228,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
     cfg.stroke_timeout_ms = int(typing.get("stroke_timeout_ms", cfg.stroke_timeout_ms))
     cfg.ime_word_gap_ms = int(typing.get("ime_word_gap_ms", cfg.ime_word_gap_ms))
     cfg.segment_chars = int(typing.get("segment_chars", cfg.segment_chars))
+    cfg.article_mode = str(typing.get("article_mode", cfg.article_mode))
     cfg.random_chars = int(typing.get("random_chars", cfg.random_chars))
     cfg.hint_dict = str(typing.get("hint_dict", cfg.hint_dict))
     cfg.hint_enabled = bool(typing.get("hint_enabled", cfg.hint_enabled))

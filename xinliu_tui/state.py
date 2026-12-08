@@ -63,6 +63,16 @@ class AppState:
     keyacc_series: list[float] = field(default_factory=list)
     history: list[dict] = field(default_factory=list)
     history_detail: dict | None = None
+    pending_article: Article | None = None
+    pending_full: bool = False
+    pending_size: int = 200
+    pending_total: int = 0
+    pending_resume: bool = False
+    pending_progress: dict | None = None
+    run_full: bool = False
+    run_segment_chars: int = 0
+    segment_offset: int = 0
+    progress_key: str = ""
     history_totals: dict = field(
         default_factory=lambda: {"days": 0, "total": 0, "today": 0}
     )

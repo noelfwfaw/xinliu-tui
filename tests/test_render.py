@@ -236,6 +236,24 @@ class RenderTests(unittest.TestCase):
             [span.style for span in text.spans], ["correct", "correct"]
         )
 
+    def test_article_setup_overlay(self):
+        state = make_state()
+        state.pending_article = Article(
+            "长篇小说", "正文" * 100, category="book", article_id="novel"
+        )
+        state.pending_full = False
+        state.pending_size = 100
+        state.pending_total = 2
+        text = self.render(state, width=120, height=38, overlay="article_setup")
+        self.assertIn("开始文章", text)
+        self.assertIn("一次打全文", text)
+        self.assertIn("分段", text)
+        self.assertIn("100字", text)
+        self.assertIn("开始", text)
+        actions = {h.action for h in state.hits}
+        for action in ("article_mode", "article_size", "article_start"):
+            self.assertIn(action, actions)
+
     def test_prompt_selection_highlight_and_geometry(self):
         state = make_state()
         text = self.render(state, width=120, height=38)

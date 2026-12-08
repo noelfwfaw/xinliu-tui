@@ -227,6 +227,63 @@ class AppFlowTests(unittest.TestCase):
             self.assertEqual(app.state.overlay, "detail")
             self.assertEqual(app.state.history_detail["title"], "旧成绩")
 
+    def test_article_setup_remembers_segment_progress(self):
+        import tempfile
+        from unittest.mock import patch
+
+        from xinliu_tui.progress import get_progress
+
+        with tempfile.TemporaryDirectory() as td:
+            cfg = Config(save_history=False, data_dir=td).normalized()
+            text = ("第一段内容。" * 12) + ("第二段内容。" * 12) + ("第三段内容。" * 12)
+            art = Article(
+                "长篇小说", text, category="book", article_id="novel-progress"
+            )
+            console = Console(theme=rich_theme(get_palette(cfg.theme)))
+            app = App(
+                console,
+                cfg,
+                art,
+                art.text,
+                0,
+                1,
+                backend=FakeInput(),
+                library=ArticleLibrary([]),
+            )
+            with patch("xinliu_tui.app.save_layout"):
+                app.open_article_setup(art)
+                self.assertEqual(app.state.overlay, "article_setup")
+                app._set_pending_size(50)
+                app._start_pending_article()
+                self.assertEqual(app.state.run_segment_chars, 50)
+                self.assertGreater(app.state.segment_total, 1)
+                saved = get_progress(cfg, "novel-progress")
+                self.assertEqual(saved["index"], 0)
+
+                app.advance()
+                self.assertEqual(app.state.segment_index, 1)
+                saved = get_progress(cfg, "novel-progress")
+                self.assertEqual(saved["index"], 1)
+
+                app.open_article_setup(art)
+                self.assertTrue(app.state.pending_resume)
+                app._start_pending_article()
+                self.assertEqual(app.state.segment_index, 1)
+
+                app.open_article_setup(art)
+                app._set_pending_mode(True)
+                app._start_pending_article()
+                self.assertTrue(app.state.run_full)
+                self.assertEqual(app.state.segment_total, 1)
+                self.assertEqual(app.state.segment, art.text)
+
+                app.open_article_setup(art)
+                self.assertTrue(app.state.pending_full)
+                app._set_pending_mode(False)
+                self.assertTrue(app.state.pending_resume)
+                app._start_pending_article()
+                self.assertEqual(app.state.segment_index, 1)
+
     def test_prompt_drag_selection_and_ctrl_v_copy(self):
         from unittest.mock import patch
 
@@ -449,6 +506,10 @@ class AppFlowTests(unittest.TestCase):
         build_layout(app.state, 120, 38)
         row = next(h for h in app.state.hits if h.action == "article_open")
         app.handle(MouseEvent(1.1, row.x0, row.y0, "down", "left"), 1.1)
+        self.assertEqual(app.state.overlay, "article_setup")
+        build_layout(app.state, 120, 38)
+        start = next(h for h in app.state.hits if h.action == "article_start")
+        app.handle(MouseEvent(1.2, start.x0, start.y0, "down", "left"), 1.2)
         self.assertIsNone(app.state.overlay)
         self.assertEqual(app.state.article.title, app.state.articles[row.payload].title)
 

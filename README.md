@@ -31,6 +31,7 @@
 | 随机文段 | 点底部「随机」或 `F5`：优先从散文/故事/新闻网络源随机抽一段；`F9` 设字数 |
 | 网络文章 | `F6` 或底部「网络」：粘贴任意链接抓取正文，只存本次内存，不写入本地文章库 |
 | 编码词库 | `dicts/` 下的 `词<TAB>编码` 文件；`F7` 选择，按钮或 `H` 开关编码提示 |
+| 文章开始 | 选中文章后可选「一次打全文」或「分段」；分段档位 50/100/200/300/500/1000/2000 字，长篇自动记住上次打到第几段 |
 | 内置码表（可选） | `--mode chord` 才启用；普通跟打不需要，也不替代速录宝 |
 | 成绩页 | 不再弹出整页成绩单；打完自动保存并出现在底部历史条 |
 | 历史 | 底部常驻最近成绩（速度、击键、码长、字数、用时、回改、退格、键准、打词），点行看详情；`F3` 查看全部、点行重打、行尾看详情；JSON/JSONL/pickle 三种落盘形式 |
@@ -139,7 +140,7 @@ xinliu --init-config
 | `F1` | 帮助与统计口径 |
 | `F2` | 下一段 / 换文 |
 | `F3` | 历史成绩 |
-| `F4` | 文章库（可点击载入） |
+| `F4` | 文章库（选全文/分段，长篇可续打） |
 | `F5` | 随机联网抽一段 |
 | `F6` | 网络文章（粘贴链接抓取，仅本次内存） |
 | `F7` | 编码词库 / 编码提示开关 |
@@ -160,7 +161,11 @@ xinliu --init-config
 
 底部一行是可直接点击的按钮：**并击 / 帮助 / 文章 / 随机 / 网络 / 词库 / 提示 / 重打 / 暂停（完成后为下段） / 保存 / 历史 / 退出**。历史页、文章库、详情页也有对应按钮。
 
-- **文章库**：点顶部标题或底部「文章」，点击任意一行载入；滚轮上下翻。
+- **文章库**：点顶部标题或底部「文章」，点击任意一行后进入「开始文章」：
+  - 可选 **一次打全文** 或 **分段**；
+  - 分段档位为 `50 / 100 / 200 / 300 / 500 / 1000 / 2000` 字，最低 50 字；
+  - 长篇（小说）会记住上次打到的段，默认「继续第 N 段」，也可以选「从第 1 段开始」；
+  - `Enter` 开始，`←/→` 改分段字数，`↑/↓` 切换全文/分段，`R` 切换继续/从头，`Esc` 取消。
 - **历史成绩**：主界面底部常驻最近成绩条（速度、击键、码长、字数、用时、回改、退格、键准、打词），点击任意一行看该次成绩详情。`F3` 打开全部历史：点击行会把该次文章重新载入练习，点击行尾「详情」看成绩；滚轮翻页。标题栏同时显示**打字天数、总字数、今日字数**。旧会话如果记录了击数，会按当前口径重算击键/码长。
 - **候选词**：码表模式下，候选会出现在底部，直接点候选即可上屏。
 - **跟打区**：滚轮上下查看长文；拖动可选中字、词、句并高亮；单击（不拖动）回到当前输入位置。
@@ -194,11 +199,13 @@ Windows 下鼠标事件通过 `ReadConsoleInputW` 的 `MOUSE_EVENT` 获取，不
 这些指标会同时写入：
 
 ```text
-~/.xinliu-tui/history/
-├─ index.jsonl                 # 每次成绩一行，供 F3 和 --history 读取
-├─ sessions/<时间>-<标题>.json  # 完整成绩 + 并击汇总 + 错误/慢字
-├─ replays/<时间>-<标题>.jsonl  # 逐条 keydown/keyup 原始事件
-└─ hyper_compatible.db         # pickle；字段兼容 Hyper 风格本地历史，另含 chords/chord_stats
+~/.xinliu-tui/
+├─ article_progress.json        # 每篇文章上次打到第几段（长篇续打）
+└─ history/
+   ├─ index.jsonl                 # 每次成绩一行，供 F3 和 --history 读取
+   ├─ sessions/<时间>-<标题>.json  # 完整成绩 + 并击汇总 + 错误/慢字
+   ├─ replays/<时间>-<标题>.jsonl  # 逐条 keydown/keyup 原始事件
+   └─ hyper_compatible.db         # pickle；字段兼容 Hyper 风格本地历史，另含 chords/chord_stats
 ```
 
 `hyper_compatible.db` 的键是 `YYYY-MM-DD HH:MM:SS`，值包含 `speed / jijian / machang / jianzhun / jianshu / huigai / tuige / wrong / max_combo / key_press_count / finger_press_counts / pace_timeline / equivalent_*` 等常见字段，以及本项目扩展的 `sticky`（并击数）、`chords`、`strokes`、`chord_stats`。
@@ -254,7 +261,8 @@ chord_gap_ms = 60
 chord_max_span_ms = 120
 stroke_timeout_ms = 2500
 ime_word_gap_ms = 200
-segment_chars = 320
+segment_chars = 200
+article_mode = "segment"   # segment | full
 random_chars = 100
 hint_dict = ""            # 例如 kongmingmas.txt，空=自动选 dicts/ 里的文件
 hint_enabled = true
@@ -372,7 +380,7 @@ TUI 本身不能改终端字体——字体由终端决定。Windows Terminal：
 xinliu --prompt-rows 14 --input-rows 10
 ```
 
-或写进 `~/.xinliu-tui/config.toml` 的 `[ui]`：`prompt_rows = 14`、`input_rows = 10`。设为 `0` 恢复自动。文章太长时也可以用 `--segment-chars` 减少每段字数。
+或写进 `~/.xinliu-tui/config.toml` 的 `[ui]`：`prompt_rows = 14`、`input_rows = 10`。设为 `0` 恢复自动。文章太长时也可以用 `--segment-chars`（最低 50）调整每段字数；在文章库选中文章后可直接点选分段大小。
 
 窗口大小也会记住：桌面快捷方式通过 `scripts/wt_launch.py` 读取 `~/.xinliu-tui/layout.json`，用 `wt -w new --size <列>,<行>` 开一个新窗口，所以在 Windows Terminal 里下次启动会回到上次的大小；在 conhost 里程序自己用控制台 API 恢复。启动后拖窗口边框，新尺寸会写回 `layout.json`。直接运行 `xinliu.cmd` 不会改变当前窗口大小。注意 Windows Terminal 的窗口尺寸是整窗的，会影响同一窗口里的其他标签页。`--width/--height` 只用于 `--simulate` 截图。
 

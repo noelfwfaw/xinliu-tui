@@ -19,6 +19,17 @@ _ZW = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u200e\u200f\ufeff"), None)
 _WS_RE = re.compile(r"\s+")
 _SENTENCE_ENDS = "。！？!?…"
 _CLAUSE_ENDS = "，,；;：:、"
+SEGMENT_SIZES = (50, 100, 200, 300, 500, 1000, 2000)
+
+
+def closest_segment_size(value: int | float | str) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        number = 200
+    number = max(50, number)
+    return min(SEGMENT_SIZES, key=lambda size: abs(size - number))
+
 
 
 def normalize_text(text: str, *, keep_paragraphs: bool = False) -> str:

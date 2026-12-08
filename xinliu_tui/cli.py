@@ -75,7 +75,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--input-rows", type=int, metavar="N", help="输入框固定高度（行，0=自动）")
     p.add_argument("--gap", type=int, help="并击合并阈值（毫秒）")
     p.add_argument("--max-span", type=int, help="并击允许的最大按下跨度（毫秒）")
-    p.add_argument("--segment-chars", type=int, help="每段最大字数")
+    p.add_argument("--segment-chars", type=int, help="每段最大字数（最低 50）")
     p.add_argument("--random-chars", type=int, metavar="N", help="随机文段目标字数（默认 100）")
     p.add_argument("--hint-dict", metavar="NAME|PATH", help="编码提示词库文件（dicts/ 下的文件名或路径）")
     p.add_argument("--no-hints", action="store_true", help="关闭编码提示")
