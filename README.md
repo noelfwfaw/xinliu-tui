@@ -63,7 +63,7 @@ xinliu.cmd --mode demo
 powershell -ExecutionPolicy Bypass -File scripts\install-shortcut.ps1
 ```
 
-脚本会创建「心流跟打器」快捷方式（桌面 + 开始菜单），使用 Python 图标，目标就是本项目的 `xinliu.cmd`。之后双击图标即可进入 TUI，不需要记命令行参数。
+脚本会创建「心流跟打器」快捷方式（桌面 + 开始菜单），使用 Python 图标；检测到 Windows Terminal 时优先用它打开，否则回退到 `cmd.exe`。之后双击图标即可进入 TUI，不需要记命令行参数。
 
 ## 快速开始
 
@@ -234,6 +234,7 @@ xinliu_tui/
 ├─ chords.py       # 击/并击分段与统计
 ├─ typing.py       # 跟打比对、回改、连击、错字
 ├─ render.py       # Rich 布局
+├─ screen.py       # 行差分全屏渲染（避免整屏闪）
 ├─ history.py      # JSON / JSONL / Hyper 兼容 pickle
 ├─ app.py          # 事件循环
 └─ cli.py          # 命令行

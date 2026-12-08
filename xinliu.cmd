@@ -19,8 +19,9 @@ if errorlevel 1 (
   exit /b 1
 )
 
-rem A wider console makes the metric strip and the side panel fit.
-mode con cols=120 lines=36 >nul 2>nul
+rem A wider console makes the metric strip and the side panel fit.  Do not
+rem resize a Windows Terminal window; the user controls its viewport.
+if not defined WT_SESSION mode con cols=120 lines=36 >nul 2>nul
 
 if "%~1"=="" goto run_default
 if exist "%~1" goto run_file
