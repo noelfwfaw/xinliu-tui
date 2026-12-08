@@ -87,6 +87,7 @@ class App:
         self._last_click_t = 0.0
         self._last_click_xy = (-1, -1)
         self._last_saved_size: tuple[int, int] | None = None
+        self._last_size_check = 0.0
 
     # -- public --------------------------------------------------------
     def run(self) -> None:
@@ -184,6 +185,17 @@ class App:
                     self.state._dirty = True
                 if self.state.finished and not self._saved:
                     self.save(auto=True)
+                # Some Windows Terminal builds resize the host window without
+                # delivering a console resize event.  Poll the size so the
+                # layout follows the window even before the next keystroke.
+                if now - self._last_size_check >= 0.4:
+                    self._last_size_check = now
+                    w, h = self.backend.size()
+                    if (w, h) != (self._pending_width, self._pending_height):
+                        self._pending_width, self._pending_height = w, h
+                        self._last_saved_size = (w, h)
+                        save_layout(self.cfg, (w, h))
+                        self.state._dirty = True
                 # Redraw on real state changes, plus a slow timer tick for
                 # elapsed time.  The screen renderer diffs rows, so a change
                 # to the prompt does not repaint the entire frame.
