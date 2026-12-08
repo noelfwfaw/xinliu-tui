@@ -91,6 +91,9 @@ xinliu --mode demo
 # 指定文章文件
 xinliu --article articles/我的文章.txt
 
+# 调整跟打框 / 输入框的高度（单位：行；0=自动）
+xinliu --prompt-rows 12 --input-rows 10
+
 # 外接速录宝输入：速录宝保持运行，hook 记录物理并击，多字上屏自动算词
 xinliu --sulubao "D:\path\to\速录宝平台3.2.8_并击集合"
 
@@ -236,6 +239,8 @@ target_speed = 0
 theme = "classic"        # classic / amber / green / pink / paper
 show_side_panel = true
 refresh_hz = 20
+prompt_rows = 0          # 跟打框固定高度；0 = 自动
+input_rows = 0           # 输入框固定高度；0 = 自动
 
 [scheme]
 mode = "direct"          # direct / demo / chord
@@ -264,6 +269,32 @@ export_hyper = true
 - 不对任何第三方词库/键位表的正确性、合法性或可用性做保证。
 
 ## 常见问题
+
+**能改字体和字号吗？**
+
+TUI 本身不能改终端字体——字体由终端决定。Windows Terminal：
+
+1. `Ctrl+,` 打开设置；
+2. 左侧选择正在使用的配置文件（例如 Windows PowerShell）；
+3. “外观” → “字体” → 选择字体和字号（例如 18）；
+4. 也可以直接改 `settings.json` 里的 profile：
+
+```json
+"font": { "face": "Cascadia Mono", "size": 18 }
+```
+
+中文建议配合等距中文字体（如更纱黑体 Sarasa Mono SC、Maple Mono NF CN）使用。
+如果只想给跟打器单独设字号，可以在 Windows Terminal 里新建一个专用配置文件，命令行为 `xinliu.cmd`，再单独设置它的字体。
+
+**跟打框 / 输入框太小或太大？**
+
+用 `--prompt-rows` / `--input-rows` 固定高度（单位：行）：
+
+```bat
+xinliu --prompt-rows 14 --input-rows 10
+```
+
+或写进 `~/.xinliu-tui/config.toml` 的 `[ui]`：`prompt_rows = 14`、`input_rows = 10`。设为 `0` 恢复自动。文章太长时也可以用 `--segment-chars` 减少每段字数。
 
 **页面一直闪？**
 

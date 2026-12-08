@@ -71,6 +71,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--ime-gap", type=int, metavar="MS", help="连续上屏字符合并为一个词的时间窗（默认 200ms）")
     p.add_argument("--max-candidates", type=int, help="候选显示数量")
     p.add_argument("--theme", choices=sorted(PALETTES), help="配色")
+    p.add_argument("--prompt-rows", type=int, metavar="N", help="跟打框固定高度（行，0=自动）")
+    p.add_argument("--input-rows", type=int, metavar="N", help="输入框固定高度（行，0=自动）")
     p.add_argument("--gap", type=int, help="并击合并阈值（毫秒）")
     p.add_argument("--max-span", type=int, help="并击允许的最大按下跨度（毫秒）")
     p.add_argument("--segment-chars", type=int, help="每段最大字数")
@@ -121,6 +123,10 @@ def _apply_args(cfg: Config, args: argparse.Namespace) -> Config:
         cfg.auto_commit_delay_ms = args.auto_delay
     if args.ime_gap:
         cfg.ime_word_gap_ms = args.ime_gap
+    if args.prompt_rows is not None:
+        cfg.prompt_rows = args.prompt_rows
+    if args.input_rows is not None:
+        cfg.input_rows = args.input_rows
     if args.max_candidates:
         cfg.max_candidates = args.max_candidates
     return cfg.normalized()

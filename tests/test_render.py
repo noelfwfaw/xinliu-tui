@@ -85,6 +85,21 @@ class RenderTests(unittest.TestCase):
         self.assertIn("本段成绩", text)
         self.assertIn("并击率", text)
 
+    def test_panel_rows_are_configurable(self):
+        from xinliu_tui.render import _panel_split
+
+        cfg = Config().normalized()
+        prompt, attempt = _panel_split(20, 6, cfg)
+        self.assertEqual(prompt + attempt, 20)
+        self.assertEqual(attempt, 6)
+        cfg.input_rows = 8
+        prompt, attempt = _panel_split(20, 6, cfg)
+        self.assertEqual((prompt, attempt), (12, 8))
+        cfg.input_rows = 0
+        cfg.prompt_rows = 10
+        prompt, attempt = _panel_split(20, 6, cfg)
+        self.assertEqual((prompt, attempt), (10, 10))
+
     def test_help_screen(self):
         text = self.render(make_state(), overlay="help")
         self.assertIn("统计口径", text)

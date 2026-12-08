@@ -19,6 +19,7 @@ from rich.cells import cell_len
 
 from . import __app_name__, __app_name_en__, __tagline__
 from .chords import ChordStats, summarize_hands, hand_balance_best
+from .config import Config
 from .scoring import bar, fmt_ms, fmt_time, grade_line, sparkline
 from .state import AppState, Hit
 
@@ -994,6 +995,27 @@ def _chord_panel(state: AppState, body_height: int) -> Panel:
     )
 
 
+def _panel_split(
+    body_h: int, default_attempt: int, cfg: Config
+) -> tuple[int, int]:
+    """Return fixed (prompt_rows, attempt_rows) that sum to body_h."""
+    min_prompt, min_attempt = 6, 4
+    attempt = int(cfg.input_rows) or default_attempt
+    prompt = int(cfg.prompt_rows) or (body_h - attempt)
+    attempt = max(min_attempt, min(attempt, body_h - min_prompt))
+    prompt = max(min_prompt, min(prompt, body_h - attempt))
+    if cfg.prompt_rows and not cfg.input_rows:
+        attempt = max(min_attempt, body_h - prompt)
+    elif not cfg.prompt_rows:
+        prompt = max(min_prompt, body_h - attempt)
+    elif prompt + attempt < body_h:
+        prompt = body_h - attempt
+    elif prompt + attempt > body_h:
+        attempt = max(min_attempt, body_h - prompt)
+        prompt = body_h - attempt
+    return prompt, attempt
+
+
 def build_layout(state: AppState, width: int, height: int) -> Layout:
     width = max(20, width)
     height = max(10, height)
@@ -1056,16 +1078,16 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
             Layout(name="side", size=min(_SIDE_WIDTH, width // 3)),
         )
         main = body["main"]
-        main.split_column(
-            Layout(name="prompt", ratio=1),
-            Layout(name="attempt", size=max(5, min(9, height // 5))),
+        prompt_h, attempt_h = _panel_split(
+            body_height, max(5, min(9, height // 5)), state.config
         )
-        prompt_h = height - 2 - metrics_h - 1 - 2 - main["attempt"].size
+        main.split_column(
+            Layout(name="prompt", size=prompt_h),
+            Layout(name="attempt", size=attempt_h),
+        )
         main_w = width - _SIDE_WIDTH
         main["prompt"].update(_prompt_panel(state, main_w, prompt_h))
-        main["attempt"].update(
-            _attempt_panel(state, main_w, main["attempt"].size)
-        )
+        main["attempt"].update(_attempt_panel(state, main_w, attempt_h))
         state.hits.append(Hit(0, body_top, main_w, body_top + prompt_h, "recenter"))
         state.hits.append(
             Hit(width - _SIDE_WIDTH, body_top, width, height - 2, "chord_detail")
@@ -1080,12 +1102,14 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
         side["hist"].update(_hist_panel(state, side["hist"].size))
         side["rhythm"].update(_rhythm_panel(state))
     else:
-        body.split_column(
-            Layout(name="prompt", ratio=1),
-            Layout(name="attempt", size=max(5, min(8, height // 5))),
+        prompt_h, attempt_h = _panel_split(
+            body_height, max(5, min(8, height // 5)), state.config
         )
-        prompt_h = height - 2 - metrics_h - 1 - 2 - body["attempt"].size
+        body.split_column(
+            Layout(name="prompt", size=prompt_h),
+            Layout(name="attempt", size=attempt_h),
+        )
         body["prompt"].update(_prompt_panel(state, width, prompt_h))
-        body["attempt"].update(_attempt_panel(state, width, body["attempt"].size))
+        body["attempt"].update(_attempt_panel(state, width, attempt_h))
         state.hits.append(Hit(0, body_top, width, body_top + prompt_h, "recenter"))
     return root

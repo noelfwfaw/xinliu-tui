@@ -26,6 +26,8 @@ class Config:
     theme: str = "classic"
     show_side_panel: bool = True
     refresh_hz: int = 20
+    prompt_rows: int = 0  # 0 = auto; fixed 跟打框 height
+    input_rows: int = 0  # 0 = auto; fixed 输入框 height
     # text
     articles_dir: str = ""
     target_speed: float = 0.0
@@ -72,6 +74,8 @@ class Config:
         self.stroke_timeout_ms = max(500, min(10000, int(self.stroke_timeout_ms)))
         self.ime_word_gap_ms = max(20, min(1000, int(self.ime_word_gap_ms)))
         self.refresh_hz = max(5, min(60, int(self.refresh_hz)))
+        self.prompt_rows = max(0, min(80, int(self.prompt_rows)))
+        self.input_rows = max(0, min(40, int(self.input_rows)))
         self.max_candidates = max(3, min(12, int(self.max_candidates)))
         self.auto_commit_lengths = sorted(
             {int(x) for x in self.auto_commit_lengths if int(x) > 0}
@@ -98,6 +102,8 @@ class Config:
             f"theme = {q(self.theme)}",
             f"show_side_panel = {str(self.show_side_panel).lower()}",
             f"refresh_hz = {self.refresh_hz}",
+            f"prompt_rows = {self.prompt_rows}",
+            f"input_rows = {self.input_rows}",
             "",
             "[scheme]",
             f"mode = {q(self.scheme)}",
@@ -145,6 +151,8 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
     cfg.theme = str(ui.get("theme", cfg.theme))
     cfg.show_side_panel = bool(ui.get("show_side_panel", cfg.show_side_panel))
     cfg.refresh_hz = int(ui.get("refresh_hz", cfg.refresh_hz))
+    cfg.prompt_rows = int(ui.get("prompt_rows", cfg.prompt_rows))
+    cfg.input_rows = int(ui.get("input_rows", cfg.input_rows))
     cfg.scheme = str(scheme.get("mode", cfg.scheme))
     cfg.dict_path = str(scheme.get("dict", cfg.dict_path))
     cfg.map_path = str(scheme.get("map", cfg.map_path))
