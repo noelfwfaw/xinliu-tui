@@ -16,6 +16,47 @@ from xinliu_tui.typing import TypingSession
 
 
 class HistoryTests(unittest.TestCase):
+    def test_web_session_does_not_store_text(self):
+        with tempfile.TemporaryDirectory() as td:
+            cfg = Config(data_dir=td).normalized()
+            article = Article(
+                title="网页标题",
+                text="这里是不该保存的正文内容",
+                category="web",
+                source="https://example.com/a",
+            )
+            session = TypingSession(article.text)
+            session.type_char("这", 1.0)
+            stats = ChordStats.compute([], [], 1, 60, 120)
+            raw = [KeyEvent(1, 1.0, True, 0, 0, "这", "这", source="console")]
+            record = build_record(
+                article=article,
+                segment=article.text,
+                segment_index=0,
+                session=session,
+                stats=stats,
+                strokes=[],
+                raw_events=raw,
+                cfg=cfg,
+                mode="direct",
+                scheme_name="direct",
+                speed_series=[],
+                jijian_series=[],
+                jianzhun_series=[],
+                started_at=datetime(2026, 1, 2, 3, 4, 5),
+                now=1.2,
+            )
+            paths = save_session(
+                cfg, record, raw, started_at=datetime(2026, 1, 2, 3, 4, 5)
+            )
+            self.assertTrue(record["web"])
+            self.assertEqual(record["article"], "")
+            self.assertEqual(record["raw_text"], "")
+            self.assertEqual(record["replay_data"], [])
+            self.assertNotIn("replay", paths)
+            saved = Path(paths["session"]).read_text(encoding="utf-8")
+            self.assertNotIn("不该保存", saved)
+
     def test_round_trip(self):
         with tempfile.TemporaryDirectory() as td:
             cfg = Config(data_dir=td).normalized()

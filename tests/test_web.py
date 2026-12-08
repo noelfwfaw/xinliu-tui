@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+import functools
+import http.server
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from xinliu_tui.web import fetch_article, html_to_text
+
+
+class _QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args) -> None:  # noqa: D401 - silence test server
+        pass
+
+
+class WebExtractTests(unittest.TestCase):
+    def test_html_to_text_skips_scripts_and_keeps_paragraphs(self):
+        source = """
+        <html><head><title>示例文章</title>
+        <style>.x{color:red}</style><script>bad()</script></head>
+        <body><h1>标题</h1><p>第一段正文。</p>
+        <p>第二段 <b>加粗</b> 内容。</p>
+        <nav>导航不要</nav></body></html>
+        """
+        title, body = html_to_text(source)
+        self.assertEqual(title, "示例文章")
+        self.assertIn("第一段正文。", body)
+        self.assertIn("第二段 加粗 内容。", body)
+        self.assertNotIn("bad()", body)
+        self.assertNotIn("导航不要", body)
+
+    def test_plain_text_is_kept(self):
+        title, body = html_to_text("一段纯文本\n第二行")
+        self.assertEqual(title, "")
+        self.assertEqual(body, "一段纯文本 第二行")
+
+    def test_fetch_from_local_http(self):
+        with tempfile.TemporaryDirectory() as td:
+            Path(td, "index.html").write_text(
+                "<html><head><meta charset='utf-8'><title>本地文章</title></head>"
+                "<body><p>这是本地服务器返回的正文。</p></body></html>",
+                encoding="utf-8",
+            )
+            handler = functools.partial(_QuietHandler, directory=td)
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                url = f"http://127.0.0.1:{server.server_port}/index.html"
+                article = fetch_article(url, timeout=3)
+            finally:
+                server.shutdown()
+                server.server_close()
+            self.assertEqual(article.category, "web")
+            self.assertEqual(article.title, "本地文章")
+            self.assertIn("本地服务器返回的正文", article.text)
+
+
+if __name__ == "__main__":
+    unittest.main()

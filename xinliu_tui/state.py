@@ -73,6 +73,11 @@ class AppState:
     history_offset: int = 0
     articles: list = field(default_factory=list)
     library_articles: list = field(default_factory=list)
+    web_articles: list = field(default_factory=list)
+    web_url: str = ""
+    web_status: str = ""
+    web_busy: bool = False
+    random_status: str = ""
     article_cursor: int = 0
     article_scroll: int = 0
     chord_offset: int = 0

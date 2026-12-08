@@ -1,0 +1,414 @@
+"""On-demand web article fetching (memory only).
+
+The TUI never crawls by itself.  A fetch only happens when the user types or
+pastes a URL in the 网络 panel.  The fetched text is kept in memory for the
+current session and is not written to the article folder or to history text.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from html.parser import HTMLParser
+import html
+import os
+from pathlib import Path
+import queue
+import random
+import re
+import ssl
+import threading
+import time
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+
+from .articles import Article, normalize_text
+
+try:  # prefer the bundled CA store when the interpreter lacks one
+    import certifi
+
+    _SSL_CONTEXT = ssl.create_default_context(cafile=certifi.where())
+except Exception:  # pragma: no cover - certifi is optional
+    _SSL_CONTEXT = ssl.create_default_context()
+
+_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "XinLiuTUI/0.7"
+)
+_MAX_BYTES = 2_000_000
+_BLOCK_TAGS = {
+    "p",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "li",
+    "blockquote",
+    "article",
+    "section",
+    "div",
+    "br",
+}
+_SKIP_TAGS = {"script", "style", "noscript", "svg", "nav", "footer", "form"}
+
+
+class _TextParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.title = ""
+        self.blocks: list[str] = []
+        self.p_blocks: list[str] = []
+        self._buf: list[str] = []
+        self._in_title = False
+        self._skip = 0
+        self._p_depth = 0
+
+    def _flush(self) -> None:
+        text = normalize_text("".join(self._buf))
+        self._buf.clear()
+        if text:
+            self.blocks.append(text)
+            if self._p_depth:
+                self.p_blocks.append(text)
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        if tag in _SKIP_TAGS:
+            self._skip += 1
+        elif tag == "title":
+            self._in_title = True
+        elif tag == "p":
+            self._p_depth += 1
+            self._flush()
+        elif tag in _BLOCK_TAGS:
+            self._flush()
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in _SKIP_TAGS:
+            if self._skip:
+                self._skip -= 1
+        elif tag == "title":
+            self._in_title = False
+        elif tag == "p":
+            self._flush()
+            self._p_depth = max(0, self._p_depth - 1)
+        elif tag in _BLOCK_TAGS:
+            self._flush()
+
+    def handle_data(self, data: str) -> None:
+        if self._skip:
+            return
+        if self._in_title:
+            self.title += data
+        self._buf.append(data)
+
+    def close(self) -> None:
+        super().close()
+        self._flush()
+
+
+def html_to_text(source: str) -> tuple[str, str]:
+    parser = _TextParser()
+    parser.feed(source)
+    parser.close()
+    title = normalize_text(parser.title)
+    # Prefer real <p> paragraphs (article body) over navigation/boilerplate.
+    blocks = (
+        parser.p_blocks
+        if sum(len(b) for b in parser.p_blocks) >= 80
+        else parser.blocks
+    )
+    text = normalize_text(" ".join(blocks))
+    return title, text
+
+
+def _decode(raw: bytes, content_type: str) -> str:
+    charset = ""
+    match = re.search(r"charset=([\w-]+)", content_type or "", re.I)
+    if match:
+        charset = match.group(1)
+    if not charset:
+        head = raw[:4096].decode("ascii", errors="ignore")
+        match = re.search(r"<meta[^>]+charset=[\"']?([\w-]+)", head, re.I)
+        if match:
+            charset = match.group(1)
+    for encoding in (charset, "utf-8", "gb18030", "big5"):
+        if not encoding:
+            continue
+        try:
+            return raw.decode(encoding)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
+def fetch_article(url: str, timeout: float = 10.0) -> Article:
+    """Fetch one http(s) URL and extract its readable text."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError("只支持 http/https 链接")
+    request = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": _UA,
+            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+        },
+    )
+    with urllib.request.urlopen(
+        request, timeout=timeout, context=_SSL_CONTEXT
+    ) as response:
+        raw = response.read(_MAX_BYTES + 1)
+        if len(raw) > _MAX_BYTES:
+            raw = raw[:_MAX_BYTES]
+        content_type = response.headers.get("Content-Type", "")
+    text = _decode(raw, content_type)
+    if "html" in content_type.lower() or "<html" in text[:2000].lower():
+        title, body = html_to_text(text)
+    else:
+        title, body = "", normalize_text(text)
+    if not body.strip():
+        raise ValueError("没有提取到正文")
+    title = title.strip() or parsed.netloc
+    return Article(
+        title=title,
+        text=body,
+        source=url,
+        category="web",
+        article_id="web",
+    )
+
+
+# Public RSS feeds used when 随机 is asked to fetch from the web.  They are a
+# starting point, not a crawler: one feed and one article are fetched per draw.
+PRESET_FEEDS: tuple[str, ...] = (
+    "https://www.chinanews.com.cn/rss/scroll-news.xml",
+    "https://www.chinanews.com.cn/rss/china.xml",
+    "https://www.chinanews.com.cn/rss/world.xml",
+    "https://www.chinanews.com.cn/rss/society.xml",
+    "https://www.chinanews.com.cn/rss/finance.xml",
+    "https://www.people.com.cn/rss/politics.xml",
+)
+
+_SOURCES_FILE = (
+    Path(os.environ.get("XINLIU_HOME", Path.home() / ".xinliu-tui"))
+    / "web_sources.txt"
+)
+
+
+def _strip_html(text: str) -> str:
+    text = html.unescape(text or "")
+    _, body = html_to_text(text)
+    return body
+
+
+def _get_text(url: str, timeout: float) -> str:
+    request = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": _UA,
+            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+        },
+    )
+    with urllib.request.urlopen(
+        request, timeout=timeout, context=_SSL_CONTEXT
+    ) as response:
+        raw = response.read(_MAX_BYTES + 1)
+        if len(raw) > _MAX_BYTES:
+            raw = raw[:_MAX_BYTES]
+        content_type = response.headers.get("Content-Type", "")
+    return _decode(raw, content_type)
+
+
+def preset_sources() -> list[str]:
+    sources = list(PRESET_FEEDS)
+    try:
+        if _SOURCES_FILE.is_file():
+            for line in _SOURCES_FILE.read_text(
+                encoding="utf-8", errors="replace"
+            ).splitlines():
+                line = line.strip()
+                if line and not line.startswith("#"):
+                    sources.append(line)
+    except OSError:
+        pass
+    return sources
+
+
+def _parse_feed(text: str) -> list[tuple[str, str, str]]:
+    items: list[tuple[str, str, str]] = []
+    try:
+        root = ET.fromstring(text)
+        for node in root.iter():
+            if node.tag.split("}")[-1].lower() not in ("item", "entry"):
+                continue
+            title = link = desc = ""
+            for child in node:
+                tag = child.tag.split("}")[-1].lower()
+                if tag == "title":
+                    title = child.text or ""
+                elif tag == "link":
+                    link = (child.text or child.attrib.get("href", "")).strip()
+                elif tag in ("description", "summary", "content"):
+                    desc = child.text or ""
+            if link:
+                items.append((_strip_html(title), link, _strip_html(desc)))
+    except ET.ParseError:
+        # Fallback for slightly malformed RSS.
+        for block in re.findall(r"<item[^>]*>(.*?)</item>", text, re.S | re.I):
+            title = re.search(r"<title[^>]*>(.*?)</title>", block, re.S | re.I)
+            link = re.search(r"<link[^>]*>(.*?)</link>", block, re.S | re.I)
+            desc = re.search(
+                r"<description[^>]*>(.*?)</description>", block, re.S | re.I
+            )
+            if link:
+                items.append(
+                    (
+                        _strip_html(title.group(1) if title else ""),
+                        link.group(1).strip(),
+                        _strip_html(desc.group(1) if desc else ""),
+                    )
+                )
+    return items
+
+
+def fetch_random_web_article(
+    chars: int = 100,
+    rng: random.Random | None = None,
+    timeout: float = 8.0,
+) -> Article:
+    """Fetch a random passage-sized article from a preset public source.
+
+    Tries a random feed, prefers its item description (fast, usually a full
+    lead), and falls back to the linked article page.  No text is written to
+    disk by this function.
+    """
+    rng = rng or random.Random()
+    target = max(20, int(chars or 100))
+    desc_accept = max(70, int(target * 0.8))
+    article_accept = max(40, int(target * 0.8))
+    sources = preset_sources()
+    rng.shuffle(sources)
+    errors: list[str] = []
+    best: Article | None = None
+
+    def consider(article: Article, threshold: int) -> bool:
+        nonlocal best
+        if best is None or len(article.text) > len(best.text):
+            best = article
+        return len(article.text) >= threshold
+
+    deadline = time.monotonic() + max(10.0, timeout * 3.0)
+    for source in sources[:3]:
+        if time.monotonic() > deadline:
+            break
+        try:
+            text = _get_text(source, timeout)
+        except Exception as exc:
+            errors.append(str(exc))
+            continue
+        if "<rss" not in text[:2000].lower() and "<feed" not in text[:2000].lower():
+            try:
+                article = fetch_article(source, timeout)
+            except Exception as exc:
+                errors.append(str(exc))
+                continue
+            if consider(article, article_accept):
+                return article
+            continue
+        items = _parse_feed(text)
+        if not items:
+            errors.append("feed empty")
+            continue
+        rng.shuffle(items)
+        for title, link, desc in items[:4]:
+            if time.monotonic() > deadline:
+                break
+            if len(desc) >= desc_accept:
+                return Article(
+                    title=title or link,
+                    text=desc,
+                    source=link,
+                    category="web",
+                    article_id="web",
+                )
+            if desc:
+                consider(
+                    Article(
+                        title=title or link,
+                        text=desc,
+                        source=link,
+                        category="web",
+                        article_id="web",
+                    ),
+                    article_accept,
+                )
+            try:
+                article = fetch_article(link, timeout)
+            except Exception as exc:
+                errors.append(str(exc))
+                continue
+            if title:
+                article.title = title
+            if consider(article, article_accept):
+                return article
+    if best is not None:
+        return best
+    detail = errors[-1] if errors else "没有可用来源"
+    raise RuntimeError(f"联网抓取失败：{detail[:120]}")
+
+
+@dataclass(slots=True)
+class WebResult:
+    article: Article | None = None
+    error: str | None = None
+    random: bool = False
+
+
+class WebFetcher:
+    """Fetch a URL on a worker thread and hand the result to the UI loop."""
+
+    def __init__(self) -> None:
+        self._results: queue.Queue[WebResult] = queue.Queue()
+        self._thread: threading.Thread | None = None
+        self.busy = False
+
+    def start(self, url: str, timeout: float = 10.0) -> bool:
+        if self.busy:
+            return False
+        self.busy = True
+
+        def work() -> None:
+            try:
+                self._results.put(WebResult(article=fetch_article(url, timeout)))
+            except Exception as exc:  # network errors are shown in the UI
+                self._results.put(WebResult(error=str(exc)))
+
+        self._thread = threading.Thread(target=work, name="xinliu-web", daemon=True)
+        self._thread.start()
+        return True
+
+    def start_random(self, chars: int = 100, timeout: float = 8.0) -> bool:
+        if self.busy:
+            return False
+        self.busy = True
+
+        def work() -> None:
+            try:
+                article = fetch_random_web_article(chars, timeout=timeout)
+                self._results.put(WebResult(article=article, random=True))
+            except Exception as exc:
+                self._results.put(WebResult(error=str(exc), random=True))
+
+        self._thread = threading.Thread(
+            target=work, name="xinliu-web-random", daemon=True
+        )
+        self._thread.start()
+        return True
+
+    def poll(self) -> WebResult | None:
+        try:
+            result = self._results.get_nowait()
+        except queue.Empty:
+            return None
+        self.busy = False
+        return result

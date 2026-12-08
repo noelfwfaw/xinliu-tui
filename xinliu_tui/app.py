@@ -24,6 +24,7 @@ from .schemes.engine import CodeInputEngine, EngineResult
 from .state import AppState
 from .themes import get_palette
 from .typing import TypingSession
+from .web import WebFetcher, WebResult
 
 
 class App:
@@ -82,6 +83,7 @@ class App:
         self.state.session.stroke_based = engine is not None or hook is not None
         self.state.library_articles = library.list() if library is not None else []
         self._rng = random.Random()
+        self.web = WebFetcher()
         self._quit = False
         self._saved = False
         self._last_render = 0.0
@@ -188,6 +190,9 @@ class App:
                     self.state._dirty = True
                 if self.state.finished and not self._saved:
                     self.save(auto=True)
+                web_result = self.web.poll()
+                if web_result is not None:
+                    self._on_web_result(web_result)
                 # Some Windows Terminal builds resize the host window without
                 # delivering a console resize event.  Poll the size so the
                 # layout follows the window even before the next keystroke.
@@ -257,6 +262,16 @@ class App:
             self._mouse(ev, now)
             return
         if ev.source == "hook":
+            if ev.down and not ev.repeat and ev.key in (
+                "f1",
+                "f2",
+                "f3",
+                "f4",
+                "f5",
+                "f6",
+            ):
+                self._global(ev, now)
+                return
             if (
                 self.state.overlay is None
                 and not self.state.paused
@@ -264,11 +279,15 @@ class App:
             ):
                 self._handle_hook_key(ev, now)
             return
+        if self.state.overlay == "web":
+            self._web_key(ev)
+            return
+        web_mode = getattr(self.state.article, "category", "") == "web"
         self.log.debug(
             "key %s key=%s char=%r repeat=%s ctrl=%s alt=%s injected=%s",
             "down" if ev.down else "up",
             ev.key,
-            ev.char,
+            "" if web_mode else ev.char,
             ev.repeat,
             ev.ctrl,
             ev.alt,
@@ -333,6 +352,10 @@ class App:
             self._typing_key(ev, now)
 
     def _handle_hook_key(self, ev: KeyEvent, now: float) -> None:
+        if ev.key in ("f1", "f2", "f3", "f4", "f5", "f6"):
+            if ev.down and not ev.repeat:
+                self._global(ev, now)
+            return
         if ev.injected or ev.is_modifier or ev.repeat or ev.ctrl or ev.alt:
             return
         if ev.down:
@@ -368,10 +391,11 @@ class App:
 
     def _flush_ime_group(self) -> None:
         if self._ime_group:
+            web = getattr(self.state.article, "category", "") == "web"
             self.log.debug(
                 "ime group size=%s text=%s",
                 len(self._ime_group),
-                "".join(self._ime_group),
+                "" if web else "".join(self._ime_group),
             )
         if len(self._ime_group) >= 2:
             self._ime_words += 1
@@ -392,9 +416,10 @@ class App:
             self._ime_group.append(ev.char)
             self._ime_group_last = ev.t
             self.state.words_available = True
+            web = getattr(self.state.article, "category", "") == "web"
             self.log.debug(
                 "ime char=%r gap=%.0fms group=%s",
-                ev.char,
+                "" if web else ev.char,
                 gap * 1000.0,
                 len(self._ime_group),
             )
@@ -424,6 +449,14 @@ class App:
         if not ev.down or ev.repeat:
             return False
         key = ev.key
+        if (
+            key in ("f1", "f2", "f3", "f4", "f5", "f6")
+            and self.hook_active
+            and ev.source != "hook"
+        ):
+            # The low-level hook already handled this function key; the
+            # console duplicate is only delivered when 速录宝 passed it on.
+            return True
         if key == "esc":
             if self.state.overlay == "results":
                 self.request_quit()
@@ -447,6 +480,9 @@ class App:
             return True
         if key == "f5":
             self.open_random()
+            return True
+        if key == "f6":
+            self.open_web()
             return True
         if key == "f2":
             self.advance()
@@ -499,7 +535,10 @@ class App:
         if not self.state.library_articles:
             self.state.set_message("文章库为空")
             return
-        self.state.overlay = None if self.state.overlay == "random" else "random"
+        opening = self.state.overlay != "random"
+        self.state.overlay = "random" if opening else None
+        if opening:
+            self.state.random_status = ""
         self.state._dirty = True
 
     def _random_adjust(self, delta: int) -> None:
@@ -515,7 +554,7 @@ class App:
             self.state.overlay = None
             self.state._dirty = True
         elif key == "enter":
-            self.draw_random()
+            self.draw_random_web()
         elif key in ("left", "right", "up", "down"):
             step = {
                 "left": -10,
@@ -527,7 +566,9 @@ class App:
 
     def draw_random(self) -> None:
         picked = random_passage(
-            self.state.library_articles, self.cfg.random_chars, self._rng
+            self.state.library_articles + self.state.web_articles,
+            self.cfg.random_chars,
+            self._rng,
         )
         if picked is None:
             self.state.set_message("没有足够长的文章")
@@ -537,12 +578,24 @@ class App:
             title=f"{source.title} · 随机{len(text)}字",
             text=text,
             source=source.source,
-            category="随机",
+            category="random",
             article_id=f"random-{int(time.time() * 1000)}",
         )
         self.state.overlay = None
         self.load_passage(article, text)
         save_layout(self.cfg)
+
+    def draw_random_web(self) -> None:
+        if self.web.busy:
+            self.state.random_status = "已有抓取任务在运行"
+            self.state._dirty = True
+            return
+        self.state.random_status = "正在网上抓取…"
+        self.state.set_message("正在网上随机抓取…", 12.0)
+        self.state._dirty = True
+        if not self.web.start_random(self.cfg.random_chars):
+            self.state.random_status = "已有抓取任务在运行"
+            self.state._dirty = True
 
     def load_passage(self, article: Article, text: str) -> None:
         if not text.strip():
@@ -557,6 +610,107 @@ class App:
         self.state.now = self.state.started_perf
         self._saved = False
         self.state.set_message(f"随机文段：{len(text)} 字")
+
+    def open_web(self) -> None:
+        self.state.overlay = None if self.state.overlay == "web" else "web"
+        if self.state.overlay == "web" and not self.state.web_status:
+            self.state.web_status = "输入或粘贴文章链接，Enter 抓取"
+        self.state._dirty = True
+
+    def _web_key(self, ev: KeyEvent) -> None:
+        if not ev.down:
+            return
+        key = ev.key
+        if key == "esc":
+            self.state.overlay = None
+        elif key == "enter":
+            self._web_fetch()
+            return
+        elif key == "backspace":
+            self.state.web_url = self.state.web_url[:-1]
+        elif ev.ctrl and key == "u":
+            self.state.web_url = ""
+        elif (
+            ev.char
+            and is_printable_char(ev.char)
+            and not ev.ctrl
+            and not ev.alt
+            and len(self.state.web_url) < 2000
+        ):
+            self.state.web_url += ev.char
+        self.state._dirty = True
+
+    def _web_fetch(self) -> None:
+        if self.web.busy:
+            return
+        url = self.state.web_url.strip()
+        if not url:
+            self.state.web_status = "请先输入链接"
+            self.state._dirty = True
+            return
+        if not url.lower().startswith(("http://", "https://")):
+            url = "https://" + url
+            self.state.web_url = url
+        self.state.web_busy = True
+        self.state.web_status = "抓取中…"
+        self.state._dirty = True
+        if not self.web.start(url, 10.0):
+            self.state.web_busy = False
+            self.state.web_status = "已有抓取任务在运行"
+
+    def _on_web_result(self, result: WebResult) -> None:
+        self.state.web_busy = False
+        if result.random:
+            if result.error or result.article is None:
+                self.state.random_status = f"联网失败：{result.error or '未知错误'}"[:120]
+                self.log.info("web random failed: %s", result.error)
+                self.draw_random()
+                self.state.set_message("联网抓取失败，已改用本地文章")
+                return
+            article = result.article
+            self.state.web_articles.insert(0, article)
+            del self.state.web_articles[20:]
+            self.state.random_status = f"已抓取 {len(article.text)} 字"
+            self.state.overlay = None
+            self._start_web_passage(article)
+            return
+        if result.error or result.article is None:
+            self.state.web_status = f"抓取失败：{result.error or '未知错误'}"[:240]
+            self.state._dirty = True
+            return
+        article = result.article
+        self.state.web_articles.insert(0, article)
+        del self.state.web_articles[20:]
+        self.state.web_status = f"已抓取 {len(article.text)} 字"
+        self.state._dirty = True
+        if self.state.overlay == "web":
+            self.state.overlay = None
+            self._start_web_passage(article)
+        else:
+            self.state.set_message(
+                f"网络文章已加入本次随机池：{article.title}"[:60]
+            )
+
+    def _start_web_passage(self, article: Article) -> None:
+        picked = random_passage([article], self.cfg.random_chars, self._rng)
+        if picked is None:
+            self.state.set_message("网页没有可用正文")
+            return
+        source, text = picked
+        passage = Article(
+            title=f"{source.title} · 网页随机{len(text)}字",
+            text=text,
+            source=source.source,
+            category="web",
+            article_id=f"web-{int(time.time() * 1000)}",
+        )
+        self.load_passage(passage, text)
+        self.log.info(
+            "web passage len=%s title=%r",
+            len(text),
+            source.title[:60],
+        )
+        self.state.set_message(f"网页随机文段：{len(text)} 字（未保存）")
 
     def open_articles(self) -> None:
         if self.state.overlay == "articles":
@@ -797,6 +951,20 @@ class App:
         if action == "random_draw":
             self.draw_random()
             return
+        if action == "random_web":
+            self.draw_random_web()
+            return
+        if action == "web":
+            self.open_web()
+            return
+        if action == "web_fetch":
+            self._web_fetch()
+            return
+        if action == "web_clear":
+            self.state.web_url = ""
+            self.state.web_status = "已清空链接"
+            self.state._dirty = True
+            return
         if action == "close":
             self.state.overlay = None
             self.state._dirty = True
@@ -842,6 +1010,9 @@ class App:
             self.state.set_message("读取历史失败")
             return
         text = data.get("article") or data.get("raw_text") or ""
+        if data.get("web"):
+            self.state.set_message("网络文章只在当时内存中，无法重放")
+            return
         if not text:
             self.state.set_message("历史里没有文章正文")
             return
@@ -1018,7 +1189,7 @@ class App:
 
     def advance(self) -> None:
         """Go to the next segment of this article, else pick a new article."""
-        if self.state.article.article_id.startswith("random-"):
+        if self.state.article.article_id.startswith(("random-", "web-")):
             self.draw_random()
             return
         segs = self.state.article.segments(self.cfg.segment_chars)

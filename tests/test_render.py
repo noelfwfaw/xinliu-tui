@@ -130,7 +130,18 @@ class RenderTests(unittest.TestCase):
         self.assertIn("抽一段", text)
         actions = {h.action for h in state.hits}
         self.assertIn("random_adjust", actions)
-        self.assertIn("random_draw", actions)
+        self.assertIn("random_web", actions)
+
+    def test_web_overlay(self):
+        state = make_state()
+        state.web_url = "https://example.com/x"
+        text = self.render(state, width=100, height=30, overlay="web")
+        self.assertIn("网络文章", text)
+        self.assertIn("example.com", text)
+        self.assertIn("抓取", text)
+        actions = {h.action for h in state.hits}
+        self.assertIn("web_fetch", actions)
+        self.assertIn("web_clear", actions)
 
     def test_help_screen(self):
         text = self.render(make_state(), overlay="help")

@@ -246,10 +246,75 @@ class AppFlowTests(unittest.TestCase):
             app.handle(MouseEvent(1.0, plus.x0, plus.y0, "down", "left"), 1.0)
             self.assertEqual(app.cfg.random_chars, 110)
             build_layout(app.state, 100, 30)
-            draw = next(h for h in app.state.hits if h.action == "random_draw")
-            app.handle(MouseEvent(2.0, draw.x0, draw.y0, "down", "left"), 2.0)
+            draw = next(h for h in app.state.hits if h.action == "random_web")
+            with patch.object(app, "draw_random_web", side_effect=app.draw_random):
+                app.handle(MouseEvent(2.0, draw.x0, draw.y0, "down", "left"), 2.0)
             self.assertIsNone(app.state.overlay)
             self.assertTrue(app.state.article.article_id.startswith("random-"))
+
+    def test_web_overlay_input_and_result(self):
+        from xinliu_tui.web import WebResult
+
+        cfg = Config(save_history=False).normalized()
+        lib = ArticleLibrary([])
+        art = lib.get("并击演示")
+        console = Console(theme=rich_theme(get_palette(cfg.theme)))
+        app = App(console, cfg, art, art.text, 0, 1, backend=FakeInput(), library=lib)
+        app.open_web()
+        self.assertEqual(app.state.overlay, "web")
+        t = 1.0
+        for ch in "https://example.com":
+            app.handle(KeyEvent(1, t, True, 0, 0, ch, ch), t)
+            t += 0.01
+        self.assertEqual(app.state.web_url, "https://example.com")
+        app.handle(KeyEvent(2, t, True, 0x08, 0, "\x08", "backspace"), t)
+        self.assertEqual(app.state.web_url, "https://example.co")
+        web_art = Article(
+            "网页标题",
+            "一段网页正文。",
+            category="web",
+            source="https://example.com/a",
+        )
+        app._on_web_result(WebResult(article=web_art))
+        self.assertIsNone(app.state.overlay)
+        self.assertEqual(len(app.state.web_articles), 1)
+        self.assertEqual(app.state.article.category, "web")
+        self.assertEqual(app.state.segment, web_art.text)
+
+    def test_f5_from_hook_opens_random(self):
+        cfg = Config(save_history=False).normalized()
+        lib = ArticleLibrary([])
+        art = lib.get("并击演示")
+        console = Console(theme=rich_theme(get_palette(cfg.theme)))
+        app = App(console, cfg, art, art.text, 0, 1, backend=FakeInput(), library=lib)
+        app.hook_active = True
+        app.state.hook_active = True
+        app.handle(KeyEvent(1, 1.0, True, 0x74, 0, "", "f5", source="hook"), 1.0)
+        self.assertEqual(app.state.overlay, "random")
+
+    def test_random_web_result_and_fallback(self):
+        from unittest.mock import patch
+        from xinliu_tui.web import WebResult
+
+        cfg = Config(save_history=False).normalized()
+        lib = ArticleLibrary([])
+        art = lib.get("并击演示")
+        console = Console(theme=rich_theme(get_palette(cfg.theme)))
+        app = App(console, cfg, art, art.text, 0, 1, backend=FakeInput(), library=lib)
+        app.open_random()
+        web_art = Article(
+            "网页文章", "这是网页上抓下来的一段正文。", category="web"
+        )
+        app._on_web_result(WebResult(article=web_art, random=True))
+        self.assertIsNone(app.state.overlay)
+        self.assertEqual(len(app.state.web_articles), 1)
+        self.assertEqual(app.state.article.category, "web")
+
+        app.open_random()
+        with patch("xinliu_tui.app.save_layout"):
+            app._on_web_result(WebResult(error="timeout", random=True))
+        self.assertIsNone(app.state.overlay)
+        self.assertTrue(app.state.article.article_id.startswith("random-"))
 
     def test_mouse_toolbar_and_article_browser(self):
         cfg = Config(save_history=False, export_hyper=False).normalized()

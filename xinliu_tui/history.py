@@ -116,6 +116,7 @@ def build_record(
             f"键数{summary['key_presses']} 连击{summary['max_combo']}"
         )
     stamp = _stamp(started_at)
+    web = getattr(article, "category", "") == "web"
     record = {
         # Hyper-compatible core fields
         "speed": summary["speed"],
@@ -139,7 +140,7 @@ def build_record(
         "left_count": stats.left_keys,
         "right_count": stats.right_keys,
         "space_count": stats.space_keys,
-        "wrong_chars": session.wrong_chars(20),
+        "wrong_chars": [] if web else session.wrong_chars(20),
         "slow_words": [],
         "pace_timeline": [(round(t, 4), n) for t, n in session.pace_timeline],
         "speed_series": [round(x, 3) for x in speed_series],
@@ -164,12 +165,15 @@ def build_record(
         "chord_gap_ms": cfg.chord_gap_ms,
         "chord_max_span_ms": cfg.chord_max_span_ms,
         # context
-        "article": segment,
-        "raw_text": segment,
+        "article": "" if web else segment,
+        "raw_text": "" if web else segment,
         "title": article.title,
-        "article_hash": hashlib.sha1(segment.encode("utf-8")).hexdigest()[:8],
-        "category": "local",
-        "source": "xinliu-tui",
+        "article_hash": ""
+        if web
+        else hashlib.sha1(segment.encode("utf-8")).hexdigest()[:8],
+        "category": "web" if web else "local",
+        "source": "web" if web else "xinliu-tui",
+        "web": web,
         "time": summary["time"],
         "summary": summary,
         "grade_text": grade,
@@ -180,7 +184,9 @@ def build_record(
         "saved_at": _stamp(),
         "app": f"xinliu-tui {__version__}",
         "platform": platform.platform(),
-        "replay_data": [e.to_dict() for e in events] if cfg.record_raw else [],
+        "replay_data": []
+        if web
+        else ([e.to_dict() for e in events] if cfg.record_raw else []),
     }
     return record
 
@@ -214,8 +220,8 @@ def save_session(
     )
     paths["session"] = str(session_path)
 
-    # 2) JSONL replay
-    if save_raw:
+    # 2) JSONL replay (web articles intentionally keep no text/replay)
+    if save_raw and not record.get("web"):
         replay_path = cfg.replay_dir / f"{base}.jsonl"
         lines = [
             json.dumps(

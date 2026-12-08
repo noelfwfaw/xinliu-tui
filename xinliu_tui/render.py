@@ -430,13 +430,14 @@ def _rhythm_panel(state: AppState) -> Panel:
 
 
 def _tool_buttons(state: AppState) -> list[tuple[str, str]]:
-    if state.overlay in ("help", "history", "articles", "chords", "random"):
+    if state.overlay in ("help", "history", "articles", "chords", "random", "web"):
         return [("返回", "close"), ("帮助", "help"), ("文章", "articles"), ("退出", "quit")]
     if state.overlay == "results":
         return [
             ("重打", "restart"),
             ("下段", "advance"),
-            ("随机", "random"),
+            ("随机", "random_web"),
+            ("网络", "web"),
             ("历史", "history"),
             ("文章", "articles"),
             ("保存", "save"),
@@ -446,7 +447,8 @@ def _tool_buttons(state: AppState) -> list[tuple[str, str]]:
         ("并击", "chord_detail"),
         ("帮助", "help"),
         ("文章", "articles"),
-        ("随机", "random"),
+        ("随机", "random_web"),
+        ("网络", "web"),
         ("重打", "restart"),
         ("继续" if state.paused else "暂停", "pause"),
         ("保存", "save"),
@@ -754,7 +756,8 @@ def _help_panel() -> Panel:
         ("F2", "下一段 / 换文"),
         ("F3", "历史成绩"),
         ("F4", "文章库（可点击载入）"),
-        ("F5", "随机文段（可设字数）"),
+        ("F5", "随机文段（优先联网抓取，可设字数）"),
+        ("F6", "网络文章（粘贴链接抓取，仅本次内存）"),
         ("Ctrl+P", "暂停 / 继续"),
         ("Ctrl+↑/↓", "调整跟打框 / 输入框高度"),
         ("Ctrl+S", "保存本次成绩"),
@@ -805,6 +808,55 @@ def _help_panel() -> Panel:
     )
 
 
+def _web_panel(state: AppState, top: int, width: int) -> Panel:
+    lines: list[RenderableType] = []
+    link = Text()
+    link.append("链接  ", style="label")
+    url = state.web_url
+    limit = max(20, width - 10)
+    shown = url if len(url) <= limit else "…" + url[-(limit - 1) :]
+    if shown:
+        link.append(shown, style="value")
+    else:
+        link.append("粘贴或输入 http(s) 文章链接", style="dim")
+    link.append("▌", style="current")
+    lines.append(link)
+    status = Text()
+    status.append("状态  ", style="label")
+    status_text = state.web_status or "等待链接"
+    status.append(status_text[: max(10, width - 12)], style="dim")
+    lines.append(status)
+    lines.append(Text(""))
+
+    actions = Text()
+    actions.append(" ")
+    x = 2
+    for label, action in (
+        ("抓取", "web_fetch"),
+        ("清空", "web_clear"),
+        ("返回", "close"),
+    ):
+        cell = f"[ {label} ]"
+        w = cell_len(cell)
+        actions.append(cell, style="button")
+        state.hits.append(Hit(x, top + 4, x + w, top + 5, action))
+        x += w + 2
+        actions.append("  ")
+    lines.append(actions)
+    lines.append(Text(""))
+    lines.append(
+        Text("正文只在本次会话内存中，不写入文章库，也不写入历史正文。", style="dim")
+    )
+    lines.append(Text("Enter 抓取 · Ctrl+U 清空 · Esc 关闭 · F6 打开", style="dim"))
+    return Panel(
+        Group(*lines),
+        title=Text("网络文章", style="title"),
+        border_style="accent",
+        box=box.ROUNDED,
+        padding=(0, 1),
+    )
+
+
 def _random_panel(state: AppState, top: int, width: int) -> Panel:
     cfg = state.config
     lines: list[RenderableType] = []
@@ -831,7 +883,7 @@ def _random_panel(state: AppState, top: int, width: int) -> Panel:
     actions = Text()
     actions.append(" ")
     x = 2
-    for label, action in (("抽一段", "random_draw"), ("返回", "close")):
+    for label, action in (("抽一段", "random_web"), ("返回", "close")):
         cell = f"[ {label} ]"
         w = cell_len(cell)
         actions.append(cell, style="button")
@@ -839,16 +891,28 @@ def _random_panel(state: AppState, top: int, width: int) -> Panel:
         x += w + 2
         actions.append("  ")
     lines.append(actions)
+    status = Text()
+    status.append("状态  ", style="label")
+    status.append(
+        (state.random_status or "按「抽一段」从网上抓取")[: max(10, width - 12)],
+        style="dim",
+    )
+    lines.append(status)
     lines.append(Text(""))
 
     count = len(state.library_articles)
-    total = sum(len(a.text) for a in state.library_articles)
+    web_count = len(state.web_articles)
+    total = sum(len(a.text) for a in state.library_articles + state.web_articles)
     lib = Text()
     lib.append("文章库  ", style="label")
-    lib.append(f"{count} 篇 · {total} 字", style="value")
+    lib.append(f"{count} 篇", style="value")
+    if web_count:
+        lib.append(" · 网络 ", style="dim")
+        lib.append(f"{web_count} 篇", style="value")
+    lib.append(f" · 共 {total} 字", style="dim")
     lines.append(lib)
     lines.append(
-        Text("从全部文章中随机抽一段，尽量在句号处截断；F5 再次打开。", style="dim")
+        Text("优先从网上随机抓取，失败时改用本地文章；只存本次内存。", style="dim")
     )
     return Panel(
         Group(*lines),
@@ -1146,6 +1210,9 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
         return root
     if state.overlay == "random":
         body.update(_random_panel(state, body_top, width))
+        return root
+    if state.overlay == "web":
+        body.update(_web_panel(state, body_top, width))
         return root
     if state.overlay == "chords":
         body.update(_chord_panel(state, body_height))
