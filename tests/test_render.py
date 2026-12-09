@@ -3,13 +3,14 @@ from __future__ import annotations
 import io
 import unittest
 
+from rich.cells import cell_len
 from rich.console import Console
 
 from xinliu_tui.articles import Article
 from xinliu_tui.chords import ChordStats, ChordTracker
 from xinliu_tui.config import Config
 from xinliu_tui.events import KeyEvent
-from xinliu_tui.render import _prompt_text, build_layout
+from xinliu_tui.render import _prompt_text, build_layout, wrap_positions
 from xinliu_tui.state import AppState
 from xinliu_tui.themes import get_palette, rich_theme
 from xinliu_tui.typing import TypingSession
@@ -235,6 +236,22 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(
             [span.style for span in text.spans], ["correct", "correct"]
         )
+
+    def test_cjk_wrap_breaks_at_punctuation(self):
+        text = (
+            "某个瞬间，晓玲也觉得妈妈老了，白丝渐渐印满她的发丝，"
+            "让人习以为常了。很多很多人都经历过，那由人类劣根性组合而成的怪异，"
+            "阻碍着社会历史的发展，偏偏还有许多人将其奉为“艺术”以模透其规律而沾沾自喜，"
+            "转而利用，毒害他人，"
+        )
+        for width in (50, 56, 62, 68):
+            lines = [text[a:b] for a, b in wrap_positions(text, width)]
+            for line in lines:
+                self.assertLessEqual(cell_len(line), width)
+            self.assertTrue(
+                any(line.endswith(("，", "。", "、", "；")) for line in lines[:-1])
+            )
+            self.assertFalse(any(line.endswith("组合而") for line in lines))
 
     def test_article_setup_overlay(self):
         state = make_state()

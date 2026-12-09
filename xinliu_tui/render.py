@@ -77,6 +77,7 @@ def wrap_positions(text: str, width: int) -> list[tuple[int, int]]:
         col = 0
         end = start
         last_break = -1
+        last_break_col = 0
         while end < n:
             w = cell_len(text[end])
             if col + w > width and end > start:
@@ -85,7 +86,15 @@ def wrap_positions(text: str, width: int) -> list[tuple[int, int]]:
             end += 1
             if text[end - 1] in _BREAK_CHARS:
                 last_break = end
-        if end < n and last_break > start + max(2, width // 3):
+                last_break_col = col
+        # ``last_break`` counts characters while ``last_break_col`` counts
+        # terminal cells.  Comparing the character index with a cell budget
+        # made CJK lines ignore good punctuation breaks and cut mid-word.
+        if (
+            end < n
+            and last_break > start
+            and last_break_col >= max(2, width // 3)
+        ):
             end = last_break
         if end <= start:
             end = min(n, start + 1)
