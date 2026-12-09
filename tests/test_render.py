@@ -237,6 +237,21 @@ class RenderTests(unittest.TestCase):
             [span.style for span in text.spans], ["correct", "correct"]
         )
 
+    def test_small_prompt_keeps_current_line_and_next(self):
+        state = make_state()
+        state.segment = (
+            "某个瞬间，晓玲也觉得妈妈老了，白丝渐渐印满她的发丝，"
+            "让人习以为常了。很多很多人都经历过，那由人类劣根性组合而成的怪异，"
+            "阻碍着社会历史的发展，偏偏还有许多人将其奉为“艺术”以模透其规律而沾沾自喜，"
+            "转而利用，毒害他人，"
+        )
+        state.article = Article(title="重拾·", text=state.segment)
+        state.session = TypingSession(state.segment)
+        state.session.type_text(state.segment[:93], 1.0)
+        text = self.render(state, width=62, height=17)
+        self.assertIn("沾沾自喜", text)
+        self.assertIn("转而利用", text)
+
     def test_cjk_wrap_breaks_at_punctuation(self):
         text = (
             "某个瞬间，晓玲也觉得妈妈老了，白丝渐渐印满她的发丝，"

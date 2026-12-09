@@ -286,12 +286,34 @@ def _prompt_panel(
     lines = wrap_positions(state.segment, content_width - 2)
     pos = min(state.session.pos, len(state.segment))
     cur = _current_line(lines, pos)
-    max_lines = max(2, height - 2)
+    capacity = max(1, height - 2)
     center = max(0, min(len(lines) - 1, cur + state.prompt_scroll))
-    start_line = max(0, center - max_lines // 2)
-    end_line = min(len(lines), start_line + max_lines)
-    if end_line - start_line < max_lines:
-        start_line = max(0, end_line - max_lines)
+    total_lines = len(lines)
+    text_rows = min(capacity, total_lines)
+    start_line = 0
+    end_line = total_lines
+    # Keep the current line visible without letting the optional "…" rows
+    # overflow the panel and clip the last text row.
+    while text_rows > 1:
+        start_line = max(
+            0, min(center - text_rows // 2, total_lines - text_rows)
+        )
+        end_line = min(total_lines, start_line + text_rows)
+        extra = (1 if start_line > 0 else 0) + (
+            1 if end_line < total_lines else 0
+        )
+        if text_rows + extra <= capacity:
+            break
+        text_rows -= 1
+    else:
+        start_line = center
+        end_line = min(total_lines, center + 1)
+    show_top = start_line > 0
+    show_bottom = end_line < total_lines
+    if text_rows + int(show_top) + int(show_bottom) > capacity:
+        # Extremely short panels: text is more important than the "…" rows.
+        show_top = False
+        show_bottom = False
     texts: list[RenderableType] = []
     rows: list[tuple[int, int] | None] = []
     word_styles: dict[int, str] = {}
@@ -300,7 +322,7 @@ def _prompt_panel(
         word_styles = word_color_styles(
             state.segment, state.hint_words, state.hint_max_len
         )
-    if start_line > 0:
+    if show_top:
         texts.append(Text("  …", style="dim"))
         rows.append(None)
     for li in range(start_line, end_line):
@@ -318,7 +340,7 @@ def _prompt_panel(
                 selection=selection,
             )
         )
-    if end_line < len(lines):
+    if show_bottom:
         texts.append(Text("  …", style="dim"))
         rows.append(None)
     if not texts:
