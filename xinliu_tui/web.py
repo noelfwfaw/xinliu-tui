@@ -58,6 +58,8 @@ _BOILERPLATE_MARKERS = (
     "责任编辑：",
     "原标题：",
     "扫一扫",
+    "为了更好的保护作品版权",
+    "请您至“纵横小说App”",
 )
 _LITERARY_LABELS = (
     "抒情散文",
@@ -96,6 +98,23 @@ def clean_web_text(text: str) -> str:
     # English phrases stay readable; Chinese, numbers and punctuation join up.
     text = re.sub(r"(?<![A-Za-z])\s+|\s+(?![A-Za-z])", "", text)
     return text
+
+
+def clean_novel_title(title: str) -> str:
+    title = re.split(r"\s*[_–—]\s*", title, maxsplit=1)[0].strip()
+    return title
+
+
+def clean_novel_text(text: str) -> str:
+    """Remove promo/watermark fragments that novel sites put around chapters."""
+    text = re.sub(
+        r"^\*?本书[^。！？!?]{0,40}?(?:免|免费)[。！？!?]?", "", text
+    ).strip()
+    # 小说阅读网 prefixes chapters with "分类+字数", e.g. 仙侠奇缘65.85万.
+    text = re.sub(r"^[\u4e00-\u9fff]{2,10}\d+(?:\.\d+)?万", "", text).strip()
+    # Some sites repeat a watermark to defeat copy/paste.
+    text = re.sub(r"[下载载纵横小说看全文]{10,}", "", text)
+    return text.strip()
 
 
 class _TextParser(HTMLParser):
@@ -243,6 +262,37 @@ LITERARY_LISTINGS: tuple[str, ...] = (
     "https://www.duwenz.com/wenzhang/", # 文章
 )
 
+
+@dataclass(frozen=True, slots=True)
+class NovelSource:
+    """A public web-novel listing whose book pages expose chapter links."""
+
+    label: str
+    book_pattern: str
+    chapter_pattern: str
+
+
+# Serialized fiction ("水文") adds longer, plainer narrative to the random
+# pool.  Only listing/chapter links are followed; text stays in memory.
+NOVEL_SOURCES: dict[str, NovelSource] = {
+    "https://www.readnovel.com/": NovelSource(
+        label="小说阅读网",
+        book_pattern=r"/book/\d+",
+        chapter_pattern=r"/chapter/\d+/\d+",
+    ),
+    "https://mduanpian.bookresource.qq.com/": NovelSource(
+        label="起点短篇",
+        book_pattern=r"/book/\d+/?",
+        chapter_pattern=r"/chapter/\d+/\d+/?",
+    ),
+    "https://www.zongheng.com/": NovelSource(
+        label="纵横小说",
+        book_pattern=r"/book/\d+\.html",
+        chapter_pattern=r"/chapter/\d+/\d+\.html",
+    ),
+}
+_NOVEL_WEIGHT = 4
+
 _SOURCES_FILE = (
     Path(os.environ.get("XINLIU_HOME", Path.home() / ".xinliu-tui"))
     / "web_sources.txt"
@@ -274,8 +324,13 @@ def _get_text(url: str, timeout: float) -> str:
 
 
 def preset_sources() -> list[str]:
-    # Weight literary listings higher so random draws are not all news.
-    sources = list(PRESET_FEEDS) + list(LITERARY_LISTINGS) * 5
+    # Weight literary listings and serialized fiction higher so random draws
+    # are not all news.
+    sources = (
+        list(PRESET_FEEDS)
+        + list(LITERARY_LISTINGS) * 5
+        + list(NOVEL_SOURCES) * _NOVEL_WEIGHT
+    )
     try:
         if _SOURCES_FILE.is_file():
             for line in _SOURCES_FILE.read_text(
@@ -287,6 +342,60 @@ def preset_sources() -> list[str]:
     except OSError:
         pass
     return sources
+
+
+def _fetch_from_novel(
+    source: str,
+    timeout: float,
+    rng: random.Random,
+    target: int,
+    deadline: float,
+) -> Article | None:
+    """Pick a random chapter from a public serialized-fiction listing."""
+    spec = NOVEL_SOURCES[source]
+
+    def request_timeout() -> float:
+        return max(1.0, min(timeout, deadline - time.monotonic()))
+
+    try:
+        listing = _get_text(source, request_timeout())
+    except Exception:
+        return None
+    books: list[str] = []
+    for href in re.findall(r'href="([^"]+)"', listing):
+        full = urllib.parse.urljoin(source, href)
+        if re.search(spec.book_pattern, full) and full not in books:
+            books.append(full)
+    if not books:
+        return None
+    rng.shuffle(books)
+    for book in books[:2]:
+        if time.monotonic() > deadline:
+            break
+        try:
+            book_text = _get_text(book, request_timeout())
+        except Exception:
+            continue
+        chapters: list[str] = []
+        for href in re.findall(r'href="([^"]+)"', book_text):
+            full = urllib.parse.urljoin(book, href)
+            if re.search(spec.chapter_pattern, full) and full not in chapters:
+                chapters.append(full)
+        if not chapters:
+            continue
+        rng.shuffle(chapters)
+        for chapter in chapters[:3]:
+            if time.monotonic() > deadline:
+                break
+            try:
+                article = fetch_article(chapter, request_timeout())
+            except Exception:
+                continue
+            article.title = clean_novel_title(article.title)
+            article.text = clean_novel_text(article.text)
+            if len(article.text) >= max(60, int(target * 0.5)):
+                return article
+    return None
 
 
 def _fetch_from_listing(
@@ -395,6 +504,13 @@ def fetch_random_web_article(
     for source in sources[:3]:
         if time.monotonic() > deadline:
             break
+        if source in NOVEL_SOURCES:
+            article = _fetch_from_novel(
+                source, timeout, rng, target, deadline
+            )
+            if article is not None and consider(article, article_accept):
+                return article
+            continue
         if source in LITERARY_LISTINGS:
             article = _fetch_from_listing(source, timeout, rng)
             if article is not None and consider(article, article_accept):

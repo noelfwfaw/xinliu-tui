@@ -2,12 +2,24 @@ from __future__ import annotations
 
 import functools
 import http.server
+import random
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from xinliu_tui.web import fetch_article, html_to_text
+from xinliu_tui.articles import Article
+from xinliu_tui.web import (
+    NOVEL_SOURCES,
+    _fetch_from_novel,
+    clean_novel_text,
+    clean_novel_title,
+    fetch_article,
+    html_to_text,
+    preset_sources,
+)
 
 
 class _QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -69,6 +81,51 @@ class WebExtractTests(unittest.TestCase):
             self.assertEqual(article.category, "web")
             self.assertEqual(article.title, "本地文章")
             self.assertIn("本地服务器返回的正文", article.text)
+
+
+    def test_novel_sources_are_weighted(self):
+        sources = preset_sources()
+        for source in NOVEL_SOURCES:
+            self.assertGreaterEqual(sources.count(source), 4)
+
+    def test_novel_cleanup(self):
+        self.assertEqual(
+            clean_novel_text("仙侠奇缘65.85万上云宗大殿。"),
+            "上云宗大殿。",
+        )
+        self.assertEqual(
+            clean_novel_text("*本书48小时内付费章节不限免“张成被抓了？”"),
+            "“张成被抓了？”",
+        )
+        self.assertEqual(
+            clean_novel_title("第1章：身死_《重生换宗》–小说阅读网"),
+            "第1章：身死",
+        )
+
+    def test_fetch_from_novel_picks_a_chapter(self):
+        source = "https://www.readnovel.com/"
+        listing = '<a href="/book/123">书名</a>'
+        book = '<a href="/chapter/123/456">第一章</a>'
+        chapter = Article(
+            title="第1章：开始_《测试小说》–小说阅读网",
+            text="*本书48小时内付费章节不限免" + "正文内容。" * 30,
+            category="web",
+        )
+        with patch(
+            "xinliu_tui.web._get_text", side_effect=[listing, book]
+        ), patch("xinliu_tui.web.fetch_article", return_value=chapter):
+            article = _fetch_from_novel(
+                source,
+                2.0,
+                random.Random(0),
+                100,
+                time.monotonic() + 10,
+            )
+        self.assertIsNotNone(article)
+        assert article is not None
+        self.assertEqual(article.title, "第1章：开始")
+        self.assertTrue(article.text.startswith("正文内容。"))
+        self.assertGreaterEqual(len(article.text), 100)
 
 
 if __name__ == "__main__":
