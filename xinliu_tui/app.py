@@ -201,6 +201,7 @@ class App:
                         self._apply_engine(auto, now)
                 for ev in events:
                     self.handle(ev, now)
+                self._check_auto_pause(now)
                 if (
                     self._ime_group
                     and not self.state.finished
@@ -305,6 +306,14 @@ class App:
         if isinstance(ev, MouseEvent):
             self._mouse(ev, now)
             return
+        if ev.down and not ev.repeat and self._is_typing_activity(ev):
+            self.state.last_activity = ev.t
+            if (
+                self.state.paused
+                and self.state.auto_paused
+                and self.state.overlay is None
+            ):
+                self.resume(now)
         if ev.source == "hook":
             if ev.down and not ev.repeat and ev.key in (
                 "f1",
@@ -1177,7 +1186,10 @@ class App:
             return
         self._last_click_t = now
         self._last_click_xy = (ev.x, ev.y)
-        if self.state.overlay is None and not self.state.paused:
+        if (
+            self.state.overlay is None
+            and (not self.state.paused or self.state.auto_paused)
+        ):
             index = self._prompt_char_at(ev.x, ev.y)
             if index is not None:
                 self.state.selection_anchor = index
@@ -1834,16 +1846,52 @@ class App:
         )
         self.state.set_message(f"已载入：{article.title}")
 
-    def pause(self, now: float) -> None:
+    def _is_typing_activity(self, ev: KeyEvent) -> bool:
+        if ev.injected and ev.char and is_printable_char(ev.char):
+            return True
+        if ev.char and is_printable_char(ev.char):
+            return True
+        if ev.key in ("backspace", "enter", "space"):
+            return True
+        return len(ev.key) == 1 and ev.key not in ("\x1b",)
+
+    def _check_auto_pause(self, now: float) -> None:
+        seconds = int(self.cfg.auto_pause_seconds)
+        if seconds <= 0:
+            return
+        if (
+            self.state.paused
+            or self.state.finished
+            or self.state.overlay is not None
+            or self.state.session.first_key_t is None
+            or self.state.session.pos == 0
+        ):
+            return
+        last = max(self.state.session.last_t or 0.0, self.state.last_activity)
+        if last <= 0 or now - last < seconds:
+            return
+        self.pause(now, auto=True)
+
+    def pause(self, now: float, auto: bool = False) -> None:
         self.state.paused = True
+        self.state.auto_paused = auto
         self.state.pause_started = now
-        self.state.set_message("已暂停")
+        if auto:
+            self.state.set_message(
+                f"已 {int(self.cfg.auto_pause_seconds)} 秒没有输入，自动暂停；"
+                "直接打字即可继续",
+                5.0,
+            )
+        else:
+            self.state.set_message("已暂停")
 
     def resume(self, now: float) -> None:
         if self.state.pause_started is not None:
             self.state.pause_total += max(0.0, now - self.state.pause_started)
         self.state.paused = False
+        self.state.auto_paused = False
         self.state.pause_started = None
+        self.state.last_activity = now
         self.state.set_message("继续")
 
     def save(self, auto: bool = False) -> None:

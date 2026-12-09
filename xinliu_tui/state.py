@@ -44,8 +44,10 @@ class AppState:
     started_wall: float = field(default_factory=time.time)
     started_perf: float = field(default_factory=time.perf_counter)
     paused: bool = False
+    auto_paused: bool = False
     pause_started: float | None = None
     pause_total: float = 0.0
+    last_activity: float = 0.0
     finished: bool = False
     overlay: str | None = None
     message: str = ""
@@ -222,8 +224,10 @@ class AppState:
         self.result_record = None
         self.history_detail = None
         self.paused = False
+        self.auto_paused = False
         self.pause_started = None
         self.pause_total = 0.0
+        self.last_activity = 0.0
         self.prompt_scroll = 0
         self.selection_anchor = None
         self.selection_focus = None

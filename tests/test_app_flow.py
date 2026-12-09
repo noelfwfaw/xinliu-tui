@@ -227,6 +227,38 @@ class AppFlowTests(unittest.TestCase):
             self.assertEqual(app.state.overlay, "detail")
             self.assertEqual(app.state.history_detail["title"], "旧成绩")
 
+    def test_auto_pause_after_idle_and_typing_resumes(self):
+        cfg = Config(save_history=False, auto_pause_seconds=2).normalized()
+        art = Article("自动暂停", "abc")
+        console = Console(theme=rich_theme(get_palette(cfg.theme)))
+        app = App(
+            console,
+            cfg,
+            art,
+            art.text,
+            0,
+            1,
+            backend=FakeInput(),
+            library=ArticleLibrary([]),
+        )
+        app.handle(
+            KeyEvent(1, 1.0, True, 0x41, 0, "a", "a"), 1.0
+        )
+        self.assertEqual(app.state.session.pos, 1)
+        app._check_auto_pause(2.5)
+        self.assertFalse(app.state.paused)
+        app._check_auto_pause(3.2)
+        self.assertTrue(app.state.paused)
+        self.assertTrue(app.state.auto_paused)
+
+        app.handle(
+            KeyEvent(2, 3.3, True, 0x42, 0, "b", "b"), 3.3
+        )
+        self.assertFalse(app.state.paused)
+        self.assertFalse(app.state.auto_paused)
+        self.assertEqual(app.state.session.pos, 2)
+        self.assertGreater(app.state.pause_total, 0)
+
     def test_article_setup_remembers_segment_progress(self):
         import tempfile
         from unittest.mock import patch

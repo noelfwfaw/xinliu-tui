@@ -24,6 +24,7 @@ class Config:
     chord_max_span_ms: int = 120
     stroke_timeout_ms: int = 2500
     ime_word_gap_ms: int = 200
+    auto_pause_seconds: int = 3  # 0 = off; pause when no typing for this long
     # ui
     theme: str = "classic"
     show_side_panel: bool = True
@@ -80,6 +81,9 @@ class Config:
         )
         self.stroke_timeout_ms = max(500, min(10000, int(self.stroke_timeout_ms)))
         self.ime_word_gap_ms = max(20, min(1000, int(self.ime_word_gap_ms)))
+        self.auto_pause_seconds = max(
+            0, min(300, int(self.auto_pause_seconds))
+        )
         self.random_chars = max(20, min(5000, int(self.random_chars)))
         self.segment_chars = max(50, min(20000, int(self.segment_chars)))
         self.article_mode = "full" if str(self.article_mode) == "full" else "segment"
@@ -105,6 +109,7 @@ class Config:
             f"chord_max_span_ms = {self.chord_max_span_ms}",
             f"stroke_timeout_ms = {self.stroke_timeout_ms}",
             f"ime_word_gap_ms = {self.ime_word_gap_ms}",
+            f"auto_pause_seconds = {self.auto_pause_seconds}",
             f"segment_chars = {self.segment_chars}",
             f"article_mode = {q(self.article_mode)}",
             f"random_chars = {self.random_chars}",
@@ -227,6 +232,9 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
     cfg.chord_max_span_ms = int(typing.get("chord_max_span_ms", cfg.chord_max_span_ms))
     cfg.stroke_timeout_ms = int(typing.get("stroke_timeout_ms", cfg.stroke_timeout_ms))
     cfg.ime_word_gap_ms = int(typing.get("ime_word_gap_ms", cfg.ime_word_gap_ms))
+    cfg.auto_pause_seconds = int(
+        typing.get("auto_pause_seconds", cfg.auto_pause_seconds)
+    )
     cfg.segment_chars = int(typing.get("segment_chars", cfg.segment_chars))
     cfg.article_mode = str(typing.get("article_mode", cfg.article_mode))
     cfg.random_chars = int(typing.get("random_chars", cfg.random_chars))

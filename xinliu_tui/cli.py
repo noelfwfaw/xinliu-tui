@@ -76,6 +76,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--gap", type=int, help="并击合并阈值（毫秒）")
     p.add_argument("--max-span", type=int, help="并击允许的最大按下跨度（毫秒）")
     p.add_argument("--segment-chars", type=int, help="每段最大字数（最低 50）")
+    p.add_argument("--auto-pause", type=int, metavar="N", help="连续 N 秒未输入自动暂停（0=关闭，默认 3）")
     p.add_argument("--random-chars", type=int, metavar="N", help="随机文段目标字数（默认 100）")
     p.add_argument("--hint-dict", metavar="NAME|PATH", help="编码提示词库文件（dicts/ 下的文件名或路径）")
     p.add_argument("--no-hints", action="store_true", help="关闭编码提示")
@@ -109,6 +110,8 @@ def _apply_args(cfg: Config, args: argparse.Namespace) -> Config:
         cfg.chord_max_span_ms = args.max_span
     if args.segment_chars:
         cfg.segment_chars = args.segment_chars
+    if args.auto_pause is not None:
+        cfg.auto_pause_seconds = args.auto_pause
     if args.random_chars is not None:
         cfg.random_chars = args.random_chars
     if args.hint_dict:

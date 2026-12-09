@@ -25,6 +25,7 @@
 | 输入区 | 独立显示当前行输入、光标、错误字符；码表模式显示编码缓冲与候选 |
 | 指标条 | 底部紧凑条：速度、击键、码长、键准、连击、并击、并击率、峰击、键数、打词 |
 | 布局记忆 | 拖分隔线或 `Ctrl+↑/↓` 调框高；窗口大小和框高自动记住 |
+| 自动暂停 | 连续 3 秒没有输入自动暂停计时，正文保持可见，直接打字就继续；`--auto-pause 0` 关闭 |
 | 并击侧栏 | 最近一击的键位、跨度、按住时间、左右手、码/上屏；一键~五键分布；速度/击键 sparkline；键法比例；窗口过矮时保留最近击和键数分布 |
 | 并击明细 | 汇总指标、键数分布、最近击、键位热力（当前击高亮） |
 | 外接速录宝 | 速录宝负责上屏文本；hook 记录物理并击；连续上屏的多字词组自动计入打词 |
@@ -104,6 +105,9 @@ xinliu --prompt-rows 12 --input-rows 10
 # 随机文段目标字数（默认 100）
 xinliu --random-chars 100
 
+# 连续 5 秒没输入自动暂停（默认 3；0=关闭）
+xinliu --auto-pause 5
+
 # 编码提示词库（dicts/ 下的文件名或完整路径）
 xinliu --hint-dict kongmingmas.txt
 xinliu --no-hints
@@ -148,6 +152,7 @@ xinliu --init-config
 | `Tab` | 重打本段 |
 | `Ctrl+R` | 重打本段 |
 | `Ctrl+P` | 暂停 / 继续 |
+| 空闲 | 连续 3 秒未输入自动暂停计时；直接打字继续，`--auto-pause 0` 关闭 |
 | `Ctrl+↑` / `Ctrl+↓` | 调整跟打框 / 输入框高度（自动记住） |
 | `Ctrl+S` | 保存本次成绩 |
 | `Ctrl+C` / `Ctrl+V` | 有选中文字时复制到剪贴板；没有选中时 `Ctrl+C` 退出 |
@@ -261,6 +266,7 @@ chord_gap_ms = 60
 chord_max_span_ms = 120
 stroke_timeout_ms = 2500
 ime_word_gap_ms = 200
+auto_pause_seconds = 3   # 0 = 关闭；连续多少秒没输入自动暂停
 segment_chars = 200
 article_mode = "segment"   # segment | full
 random_chars = 100

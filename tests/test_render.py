@@ -237,6 +237,18 @@ class RenderTests(unittest.TestCase):
             [span.style for span in text.spans], ["correct", "correct"]
         )
 
+    def test_auto_pause_keeps_prompt_visible(self):
+        state = make_state()
+        state.paused = True
+        state.auto_paused = True
+        text = self.render(state, width=120, height=34)
+        self.assertIn("自动暂停", text)
+        self.assertIn("abc", text)
+        self.assertIn("def", text)
+        state.auto_paused = False
+        text = self.render(state, width=120, height=34)
+        self.assertIn("已暂停", text)
+
     def test_small_prompt_keeps_current_line_and_next(self):
         state = make_state()
         state.segment = (
