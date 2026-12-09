@@ -1211,7 +1211,7 @@ class App:
         if body_h <= 0:
             return
         prompt = self.state.drag_start_prompt + (y - self.state.drag_start_y)
-        prompt = max(6, min(prompt, body_h - 4))
+        prompt = max(6, min(prompt, body_h - 3))
         attempt = body_h - prompt
         self.cfg.prompt_rows = prompt
         self.cfg.input_rows = attempt
@@ -1223,7 +1223,7 @@ class App:
         if body_h <= 0:
             body_h = max(10, self._pending_height - 10)
         prompt = self.state.divider_prompt_h or (body_h - 8)
-        prompt = max(6, min(prompt + delta, body_h - 4))
+        prompt = max(6, min(prompt + delta, body_h - 3))
         attempt = body_h - prompt
         self.cfg.prompt_rows = prompt
         self.cfg.input_rows = attempt

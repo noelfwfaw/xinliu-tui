@@ -1724,7 +1724,7 @@ def _panel_split(
     body_h: int, default_attempt: int, cfg: Config
 ) -> tuple[int, int]:
     """Return fixed (prompt_rows, attempt_rows) that sum to body_h."""
-    min_prompt, min_attempt = 6, 4
+    min_prompt, min_attempt = 6, 3
     attempt = int(cfg.input_rows) or default_attempt
     prompt = int(cfg.prompt_rows) or (body_h - attempt)
     attempt = max(min_attempt, min(attempt, body_h - min_prompt))
@@ -1831,7 +1831,7 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
         )
         main = body["main"]
         prompt_h, attempt_h = _panel_split(
-            body_height, max(5, min(9, height // 5)), state.config
+            body_height, max(3, min(9, height // 5)), state.config
         )
         main.split_column(
             Layout(name="prompt", size=prompt_h),
@@ -1892,7 +1892,7 @@ def build_layout(state: AppState, width: int, height: int) -> Layout:
             side["rhythm"].update(_rhythm_panel(state))
     else:
         prompt_h, attempt_h = _panel_split(
-            body_height, max(5, min(8, height // 5)), state.config
+            body_height, max(3, min(8, height // 5)), state.config
         )
         body.split_column(
             Layout(name="prompt", size=prompt_h),
