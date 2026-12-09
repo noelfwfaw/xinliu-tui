@@ -399,7 +399,7 @@ def _attempt_panel(state: AppState, width: int, height: int) -> Panel:
         title.append("完成", style="ok")
     elif state.paused:
         title.append(
-            "自动暂停 · 打字继续" if state.auto_paused else "暂停",
+            "失焦暂停 · 打字继续" if state.auto_paused else "暂停",
             style="warning",
         )
     else:
@@ -874,7 +874,7 @@ def _help_panel() -> Panel:
         ("F6", "网络文章（粘贴链接抓取，仅本次内存）"),
         ("F7", "编码词库 / 提示开关"),
         ("Ctrl+P", "暂停 / 继续"),
-        ("自动暂停", "连续 3 秒未输入自动暂停，直接打字继续；--auto-pause 0 可关闭"),
+        ("失焦暂停", "点到其他窗口自动暂停计时，回到窗口打字继续；--no-blur-pause 可关闭"),
         ("Ctrl+↑/↓", "调整跟打框 / 输入框高度"),
         ("Ctrl+S", "保存本次成绩"),
         ("Ctrl+C / Ctrl+V", "复制跟打区里拖动选中的字词"),

@@ -25,6 +25,7 @@ from .clipboard import copy_text
 from .config import Config, load_saved_window, save_layout
 from .dicts import DEFAULT_DICT_DIR, HintDict, code_hint, discover_dict_files
 from .events import KeyEvent, MouseEvent, ResizeEvent, is_printable_char
+from .focus import window_has_focus
 from .history import build_record, index_entry, load_index, load_totals, save_session
 from .input.base import FakeInput, InputBackend, InputUnavailable
 from .progress import article_key, get_progress, progress_index, save_progress
@@ -113,6 +114,7 @@ class App:
         self._last_click_xy = (-1, -1)
         self._last_saved_size: tuple[int, int] | None = None
         self._last_size_check = 0.0
+        self._last_focus_check = 0.0
         self._fkey_t: dict[str, float] = {}
         self._ime_visual_last = 0.0
         self._ime_visual_start = 0.0
@@ -201,7 +203,7 @@ class App:
                         self._apply_engine(auto, now)
                 for ev in events:
                     self.handle(ev, now)
-                self._check_auto_pause(now)
+                self._check_focus_pause(now)
                 if (
                     self._ime_group
                     and not self.state.finished
@@ -1855,22 +1857,21 @@ class App:
             return True
         return len(ev.key) == 1 and ev.key not in ("\x1b",)
 
-    def _check_auto_pause(self, now: float) -> None:
-        seconds = int(self.cfg.auto_pause_seconds)
-        if seconds <= 0:
+    def _check_focus_pause(self, now: float) -> None:
+        if not self.cfg.pause_on_blur:
             return
         if (
             self.state.paused
             or self.state.finished
-            or self.state.overlay is not None
             or self.state.session.first_key_t is None
             or self.state.session.pos == 0
         ):
             return
-        last = max(self.state.session.last_t or 0.0, self.state.last_activity)
-        if last <= 0 or now - last < seconds:
+        if now - self._last_focus_check < 0.2:
             return
-        self.pause(now, auto=True)
+        self._last_focus_check = now
+        if not window_has_focus():
+            self.pause(now, auto=True)
 
     def pause(self, now: float, auto: bool = False) -> None:
         self.state.paused = True
@@ -1878,9 +1879,8 @@ class App:
         self.state.pause_started = now
         if auto:
             self.state.set_message(
-                f"已 {int(self.cfg.auto_pause_seconds)} 秒没有输入，自动暂停；"
-                "直接打字即可继续",
-                5.0,
+                "窗口失去焦点，计时已暂停；回到窗口打字即继续",
+                6.0,
             )
         else:
             self.state.set_message("已暂停")

@@ -242,7 +242,7 @@ class RenderTests(unittest.TestCase):
         state.paused = True
         state.auto_paused = True
         text = self.render(state, width=120, height=34)
-        self.assertIn("自动暂停", text)
+        self.assertIn("失焦暂停", text)
         self.assertIn("abc", text)
         self.assertIn("def", text)
         state.auto_paused = False

@@ -227,9 +227,11 @@ class AppFlowTests(unittest.TestCase):
             self.assertEqual(app.state.overlay, "detail")
             self.assertEqual(app.state.history_detail["title"], "旧成绩")
 
-    def test_auto_pause_after_idle_and_typing_resumes(self):
-        cfg = Config(save_history=False, auto_pause_seconds=2).normalized()
-        art = Article("自动暂停", "abc")
+    def test_focus_loss_pauses_and_typing_resumes(self):
+        from unittest.mock import patch
+
+        cfg = Config(save_history=False).normalized()
+        art = Article("失焦暂停", "abc")
         console = Console(theme=rich_theme(get_palette(cfg.theme)))
         app = App(
             console,
@@ -245,9 +247,11 @@ class AppFlowTests(unittest.TestCase):
             KeyEvent(1, 1.0, True, 0x41, 0, "a", "a"), 1.0
         )
         self.assertEqual(app.state.session.pos, 1)
-        app._check_auto_pause(2.5)
+        with patch("xinliu_tui.app.window_has_focus", return_value=True):
+            app._check_focus_pause(2.5)
         self.assertFalse(app.state.paused)
-        app._check_auto_pause(3.2)
+        with patch("xinliu_tui.app.window_has_focus", return_value=False):
+            app._check_focus_pause(3.2)
         self.assertTrue(app.state.paused)
         self.assertTrue(app.state.auto_paused)
 
