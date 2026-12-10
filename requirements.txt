@@ -1,1 +1,2 @@
 rich>=13.7
+opencc-python-reimplemented>=0.1.7

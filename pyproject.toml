@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "xinliu-tui"
-version = "0.17.0"
+version = "0.18.0"
 description = "心流跟打器 / XinLiu TUI — a chord-aware follow-typing trainer for the terminal"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -25,7 +25,7 @@ classifiers = [
     "Topic :: Education",
     "Topic :: Utilities",
 ]
-dependencies = ["rich>=13.7"]
+dependencies = ["rich>=13.7", "opencc-python-reimplemented>=0.1.7"]
 
 [project.scripts]
 xinliu = "xinliu_tui.cli:main"

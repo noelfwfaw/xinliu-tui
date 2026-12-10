@@ -38,6 +38,14 @@ class ArticleTests(unittest.TestCase):
         )
         self.assertEqual(normalize_text('"你好"'), "“你好”")
 
+    def test_traditional_is_converted_to_simplified(self):
+        self.assertEqual(
+            normalize_text(
+                "無論它拿它做啥的都有，就是不把它賺錢花，羅馬邊緣列顛。"
+            ),
+            "无论它拿它做啥的都有，就是不把它赚钱花，罗马边缘列颠。",
+        )
+
     def test_segments(self):
         text = ("这是一句话。" * 40)
         segs = split_segments(text, 80)

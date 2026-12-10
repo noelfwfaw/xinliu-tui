@@ -15,6 +15,13 @@ from pathlib import Path
 import re
 import unicodedata
 
+try:  # Apache-2.0 OpenCC dictionaries (optional at runtime)
+    from opencc import OpenCC
+
+    _T2S = OpenCC("t2s")
+except Exception:  # pragma: no cover - keep working without the package
+    _T2S = None
+
 _ZW = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u200e\u200f\ufeff"), None)
 _WS_RE = re.compile(r"\s+")
 _SENTENCE_ENDS = "。！？!?…"
@@ -98,6 +105,8 @@ def closest_segment_size(value: int | float | str) -> int:
 
 def normalize_text(text: str, *, keep_paragraphs: bool = False) -> str:
     text = unicodedata.normalize("NFC", text).translate(_ZW)
+    if _T2S is not None:
+        text = _T2S.convert(text)
     text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", " ")
     text = normalize_punctuation(text)
     if keep_paragraphs:
