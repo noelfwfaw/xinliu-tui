@@ -255,6 +255,28 @@ PRESET_FEEDS: tuple[str, ...] = (
     "https://www.people.com.cn/rss/politics.xml",
 )
 
+# Chinese essays, culture and long-form feeds curated from
+# https://github.com/xiangyugongzuoliu/awesome-rss-feeds-list
+# (cn-essays / cn-lifestyle / cn-newsletters OPML files).  A small subset is
+# shipped so a draw stays quick; users can import a whole OPML file through
+# ~/.xinliu-tui/web_sources.txt with an ``opml:path`` line.
+CURATED_FEEDS: tuple[str, ...] = (
+    "https://www.ruanyifeng.com/blog/atom.xml",
+    "https://yihui.org/cn/index.xml",
+    "https://www.changhai.org/feed.xml",
+    "https://www.physixfan.com/feed",
+    "https://headsalon.org/feed",
+    "https://www.wangpei.net/feed",
+    "https://www.biede.com/feed",
+    "https://www.digforfire.net/?feed=rss2",
+    "https://www.yystv.cn/rss/feed",
+    "https://www.solidot.org/index.rss",
+    "https://www.loyhome.com/feed",
+    "https://www.kuact.com/index.xml",
+    "https://www.imalun.com/atom.xml",
+    "https://www.supertechfans.com/cn/index.xml",
+)
+
 # Essay / short-story listings (读文斋).  Their article links are /wenwz/<id>.html.
 LITERARY_LISTINGS: tuple[str, ...] = (
     "https://www.duwenz.com/sanwen/",   # 散文
@@ -323,11 +345,28 @@ def _get_text(url: str, timeout: float) -> str:
     return _decode(raw, content_type)
 
 
+def load_opml_sources(path: str | os.PathLike[str]) -> list[str]:
+    """Return every xmlUrl in an OPML file (for web_sources.txt imports)."""
+    try:
+        root = ET.parse(Path(path).expanduser()).getroot()
+    except (OSError, ET.ParseError):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for outline in root.iter("outline"):
+        url = (outline.get("xmlUrl") or "").strip()
+        if url and url not in seen and url.startswith(("http://", "https://")):
+            seen.add(url)
+            out.append(url)
+    return out
+
+
 def preset_sources() -> list[str]:
     # Weight literary listings and serialized fiction higher so random draws
     # are not all news.
     sources = (
         list(PRESET_FEEDS)
+        + list(CURATED_FEEDS)
         + list(LITERARY_LISTINGS) * 5
         + list(NOVEL_SOURCES) * _NOVEL_WEIGHT
     )
@@ -337,7 +376,15 @@ def preset_sources() -> list[str]:
                 encoding="utf-8", errors="replace"
             ).splitlines():
                 line = line.strip()
-                if line and not line.startswith("#"):
+                if not line or line.startswith("#"):
+                    continue
+                if line.lower().startswith("opml:"):
+                    sources.extend(load_opml_sources(line[5:].strip()))
+                elif line.lower().endswith(".opml") and not line.lower().startswith(
+                    ("http://", "https://")
+                ):
+                    sources.extend(load_opml_sources(line))
+                else:
                     sources.append(line)
     except OSError:
         pass

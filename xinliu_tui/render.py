@@ -1029,7 +1029,7 @@ def _random_panel(state: AppState, top: int, width: int) -> Panel:
     lib.append(f" · 共 {total} 字", style="dim")
     lines.append(lib)
     lines.append(
-        Text("优先从网上随机抓取散文/故事/新闻/网文，失败时改用本地文章；只存本次内存。F9 再次打开。", style="dim")
+        Text("优先从网上随机抓取散文/故事/新闻/网文/中文博客 RSS，失败时改用本地文章；只存本次内存。F9 再次打开。", style="dim")
     )
     return Panel(
         Group(*lines),

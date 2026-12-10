@@ -12,12 +12,14 @@ from unittest.mock import patch
 
 from xinliu_tui.articles import Article
 from xinliu_tui.web import (
+    CURATED_FEEDS,
     NOVEL_SOURCES,
     _fetch_from_novel,
     clean_novel_text,
     clean_novel_title,
     fetch_article,
     html_to_text,
+    load_opml_sources,
     preset_sources,
 )
 
@@ -101,6 +103,32 @@ class WebExtractTests(unittest.TestCase):
             clean_novel_title("第1章：身死_《重生换宗》–小说阅读网"),
             "第1章：身死",
         )
+
+    def test_curated_feeds_are_in_random_pool(self):
+        sources = preset_sources()
+        for feed in CURATED_FEEDS:
+            self.assertIn(feed, sources)
+
+    def test_opml_import_adds_feed_urls(self):
+        with tempfile.TemporaryDirectory() as td:
+            opml = Path(td) / "feeds.opml"
+            opml.write_text(
+                '<?xml version="1.0"?><opml version="2.0"><body>'
+                '<outline text="A" xmlUrl="https://example.com/a.xml"/>'
+                '<outline text="A dup" xmlUrl="https://example.com/a.xml"/>'
+                '<outline text="bad" xmlUrl="ftp://example.com/b"/>'
+                "</body></opml>",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                load_opml_sources(opml), ["https://example.com/a.xml"]
+            )
+            sources_file = Path(td) / "web_sources.txt"
+            sources_file.write_text(
+                f"# comment\nopml:{opml}\n", encoding="utf-8"
+            )
+            with patch("xinliu_tui.web._SOURCES_FILE", sources_file):
+                self.assertIn("https://example.com/a.xml", preset_sources())
 
     def test_fetch_from_novel_picks_a_chapter(self):
         source = "https://www.readnovel.com/"
