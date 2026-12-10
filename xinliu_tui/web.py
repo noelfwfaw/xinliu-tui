@@ -61,6 +61,41 @@ _BOILERPLATE_MARKERS = (
     "为了更好的保护作品版权",
     "请您至“纵横小说App”",
 )
+# Footer/navigation text that must never become typing material.  These are
+# searched near the end of a page so a legitimate phrase early in an article
+# is not truncated.
+_FOOTER_MARKERS = (
+    "审批码",
+    "审批编号",
+    "审批号",
+    "网站标识码",
+    "ICP备",
+    "备案号",
+    "公网安备",
+    "版权所有",
+    "版权声明",
+    "Copyright",
+    "主办：",
+    "主办单位",
+    "承办：",
+    "承办单位",
+    "技术支持",
+    "网站地图",
+    "联系我们",
+    "违法和不良信息举报",
+    "举报电话",
+    "举报邮箱",
+    "邮政编码",
+    "邮编",
+    "访问量",
+    "浏览次数",
+    "经营许可证",
+    "营业执照",
+)
+_URL_RE = re.compile(
+    r"(?:https?://|www\.)[^\s，。；：！？、）】」』》\"'<>\u4e00-\u9fff]+",
+    re.I,
+)
 _LITERARY_LABELS = (
     "抒情散文",
     "情感文章",
@@ -80,14 +115,24 @@ _LITERARY_LABELS = (
 
 
 def clean_web_text(text: str) -> str:
-    """Drop separator dots and common page boilerplate from fetched text."""
+    """Drop separator dots, URLs and common page boilerplate from fetched text."""
     for char in _MIDDLE_DOTS:
         text = text.replace(char, " ")
+    text = _URL_RE.sub(" ", text)
     for marker in _BOILERPLATE_MARKERS:
         index = text.find(marker)
         if index > 60:
             text = text[:index]
             break
+    # A footer marker is only trusted in the latter part of the page.
+    cutoff = max(60, int(len(text) * 0.55))
+    footer_at = len(text)
+    for marker in _FOOTER_MARKERS:
+        index = text.find(marker, cutoff)
+        if index != -1:
+            footer_at = min(footer_at, index)
+    if footer_at < len(text):
+        text = text[:footer_at]
     stripped = text.lstrip()
     for label in _LITERARY_LABELS:
         if stripped.startswith(label):
@@ -274,7 +319,6 @@ CURATED_FEEDS: tuple[str, ...] = (
     "https://www.loyhome.com/feed",
     "https://www.kuact.com/index.xml",
     "https://www.imalun.com/atom.xml",
-    "https://www.supertechfans.com/cn/index.xml",
 )
 
 # Essay / short-story listings (读文斋).  Their article links are /wenwz/<id>.html.
@@ -501,7 +545,13 @@ def _parse_feed(text: str) -> list[tuple[str, str, str]]:
                 elif tag in ("description", "summary", "content"):
                     desc = child.text or ""
             if link:
-                items.append((_strip_html(title), link, _strip_html(desc)))
+                items.append(
+                    (
+                        _strip_html(title),
+                        link,
+                        clean_web_text(_strip_html(desc)),
+                    )
+                )
     except ET.ParseError:
         # Fallback for slightly malformed RSS.
         for block in re.findall(r"<item[^>]*>(.*?)</item>", text, re.S | re.I):
@@ -515,7 +565,9 @@ def _parse_feed(text: str) -> list[tuple[str, str, str]]:
                     (
                         _strip_html(title.group(1) if title else ""),
                         link.group(1).strip(),
-                        _strip_html(desc.group(1) if desc else ""),
+                        clean_web_text(
+                            _strip_html(desc.group(1) if desc else "")
+                        ),
                     )
                 )
     return items

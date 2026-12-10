@@ -15,6 +15,7 @@ from xinliu_tui.web import (
     CURATED_FEEDS,
     NOVEL_SOURCES,
     _fetch_from_novel,
+    _parse_feed,
     clean_novel_text,
     clean_novel_title,
     fetch_article,
@@ -84,6 +85,37 @@ class WebExtractTests(unittest.TestCase):
             self.assertEqual(article.title, "本地文章")
             self.assertIn("本地服务器返回的正文", article.text)
 
+
+    def test_feed_descriptions_are_cleaned(self):
+        xml = (
+            "<rss><channel><item>"
+            "<title>标题</title><link>https://example.com/a</link>"
+            "<description><![CDATA["
+            + "正文内容。" * 30
+            + "https://news.ycombinator.com/item?id=1"
+            + "审批码：ABC 版权所有"
+            + "]]></description></item></channel></rss>"
+        )
+        items = _parse_feed(xml)
+        self.assertEqual(len(items), 1)
+        desc = items[0][2]
+        self.assertNotIn("http", desc)
+        self.assertNotIn("审批码", desc)
+        self.assertNotIn("版权所有", desc)
+        self.assertIn("正文内容", desc)
+
+    def test_urls_and_footer_are_removed(self):
+        body = (
+            "<p>" + "这是正文内容。" * 20
+            + " 参考链接：https://news.ycombinator.com/item?id=123 继续。</p>"
+            + "<p>审批码：ABC123 版权所有 某单位 邮编：100000</p>"
+        )
+        _, text = html_to_text(body)
+        self.assertNotIn("http", text)
+        self.assertNotIn("ycombinator", text)
+        self.assertNotIn("审批码", text)
+        self.assertNotIn("版权所有", text)
+        self.assertIn("这是正文内容", text)
 
     def test_novel_sources_are_weighted(self):
         sources = preset_sources()
