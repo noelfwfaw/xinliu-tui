@@ -17,6 +17,24 @@ class TypingTests(unittest.TestCase):
         self.assertAlmostEqual(s.speed(1.30), 3 / 0.30 * 60)
         self.assertEqual(s.max_combo, 3)
 
+    def test_ascii_punctuation_matches_chinese_target(self):
+        s = TypingSession("你好，世界。")
+        s.type_text("你好,世界.", 1.0)
+        self.assertTrue(s.finished)
+        self.assertEqual(s.correct_chars, 6)
+        self.assertEqual(s.typed[2], "，")
+        self.assertEqual(s.typed[5], "。")
+
+        english = TypingSession("Hello, world.")
+        english.type_text("Hello, world.", 1.0)
+        self.assertTrue(english.finished)
+        self.assertEqual(english.correct_chars, 13)
+
+        quoted = TypingSession("“你好”")
+        quoted.type_text('"你好"', 1.0)
+        self.assertTrue(quoted.finished)
+        self.assertEqual(quoted.correct_chars, 4)
+
     def test_wrong_char_and_backspace(self):
         s = TypingSession("ab")
         s.note_key("x", 1.0)

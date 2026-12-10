@@ -20,6 +20,24 @@ class ArticleTests(unittest.TestCase):
         self.assertEqual(normalize_text("a\r\nb\tc"), "a b c")
         self.assertEqual(normalize_text("\ufeff标题\n正文"), "标题 正文")
 
+    def test_chinese_punctuation_conversion(self):
+        self.assertEqual(
+            normalize_text("他说,你好.真的吗?很好!"),
+            "他说，你好。真的吗？很好！",
+        )
+        self.assertEqual(
+            normalize_text("English, sentence. ok?"),
+            "English, sentence. ok?",
+        )
+        self.assertEqual(
+            normalize_text("圆周率3.14,时间12:30,数量1,000"),
+            "圆周率3.14，时间12:30，数量1,000",
+        )
+        self.assertEqual(
+            normalize_text("(你好)[测试]"), "（你好）【测试】"
+        )
+        self.assertEqual(normalize_text('"你好"'), "“你好”")
+
     def test_segments(self):
         text = ("这是一句话。" * 40)
         segs = split_segments(text, 80)

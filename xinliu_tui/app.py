@@ -18,6 +18,7 @@ from .articles import (
     ArticleLibrary,
     SEGMENT_SIZES,
     closest_segment_size,
+    normalize_text,
     random_passage,
 )
 from .chords import ChordTracker
@@ -1610,7 +1611,7 @@ class App:
         title = str(data.get("title") or row.get("title") or "历史文章")
         art = Article(
             title=f"{title}（回放）",
-            text=text,
+            text=normalize_text(text),
             category="历史",
             source=str(path),
             article_id=f"history-{index}",

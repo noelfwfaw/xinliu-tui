@@ -5,6 +5,34 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import statistics
 
+_PUNCT_ALIASES = {
+    ",": "，",
+    ".": "。",
+    "?": "？",
+    "!": "！",
+    ":": "：",
+    ";": "；",
+    "(": "（",
+    ")": "）",
+    "[": "【",
+    "]": "】",
+    "<": "《",
+    ">": "》",
+    "~": "～",
+    '"': "“”",
+    "'": "‘’",
+}
+
+
+def _match_punctuation(ch: str, expected: str) -> str:
+    """Treat an ASCII punctuation key as the Chinese mark the target expects."""
+    options = _PUNCT_ALIASES.get(ch)
+    if not options:
+        return ch
+    if expected == options or (expected and expected in options):
+        return expected
+    return ch
+
 
 @dataclass(slots=True)
 class CharEvent:
@@ -140,6 +168,8 @@ class TypingSession:
             self.first_key_t = t
         pos = len(self.typed)
         expected = self.target[pos] if pos < len(self.target) else ""
+        if expected and ch != expected:
+            ch = _match_punctuation(ch, expected)
         correct = bool(expected) and ch == expected
         self.typed.append(ch)
         self.events.append(CharEvent(t, ch, expected, correct, pos, via))

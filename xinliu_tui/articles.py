@@ -20,6 +20,70 @@ _WS_RE = re.compile(r"\s+")
 _SENTENCE_ENDS = "。！？!?…"
 _CLAUSE_ENDS = "，,；;：:、"
 SEGMENT_SIZES = (50, 100, 200, 300, 500, 1000, 2000)
+_CJK_PUNCT = set("，。！？；：、（）【】《》“”‘’…—～")
+_ASCII_PUNCT = {
+    ",": "，",
+    ".": "。",
+    "?": "？",
+    "!": "！",
+    ":": "：",
+    ";": "；",
+    "(": "（",
+    ")": "）",
+    "[": "【",
+    "]": "】",
+    "<": "《",
+    ">": "》",
+    "~": "～",
+}
+
+
+def _is_cjk(ch: str) -> bool:
+    if not ch:
+        return False
+    code = ord(ch)
+    return (
+        0x3400 <= code <= 0x9FFF
+        or 0xF900 <= code <= 0xFAFF
+        or 0x20000 <= code <= 0x2FA1F
+    )
+
+
+def normalize_punctuation(text: str) -> str:
+    """Convert ASCII punctuation to Chinese forms in Chinese context.
+
+    English sentences, decimals, clock times and thousands separators are
+    left alone; a mark is only converted when it touches Chinese text (or
+    Chinese punctuation).
+    """
+    out: list[str] = []
+    quote_open = True
+    size = len(text)
+    for i, ch in enumerate(text):
+        prev = text[i - 1] if i > 0 else ""
+        nxt = text[i + 1] if i + 1 < size else ""
+        context = (
+            _is_cjk(prev)
+            or _is_cjk(nxt)
+            or prev in _CJK_PUNCT
+            or nxt in _CJK_PUNCT
+        )
+        if ch == '"' and context:
+            out.append("“" if quote_open else "”")
+            quote_open = not quote_open
+            continue
+        mapped = _ASCII_PUNCT.get(ch)
+        if not mapped or not context:
+            out.append(ch)
+            continue
+        # Keep decimals, clock times and thousands separators.
+        if ch in (".", ":", ",") and prev.isdigit() and nxt.isdigit():
+            out.append(ch)
+        elif ch == "." and nxt == ".":
+            out.append(ch)
+        else:
+            out.append(mapped)
+    return "".join(out)
 
 
 def closest_segment_size(value: int | float | str) -> int:
@@ -35,6 +99,7 @@ def closest_segment_size(value: int | float | str) -> int:
 def normalize_text(text: str, *, keep_paragraphs: bool = False) -> str:
     text = unicodedata.normalize("NFC", text).translate(_ZW)
     text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", " ")
+    text = normalize_punctuation(text)
     if keep_paragraphs:
         text = re.sub(r"[ \u3000]+\n", "\n", text)
         text = re.sub(r"\n{3,}", "\n\n", text)
