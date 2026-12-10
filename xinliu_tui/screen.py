@@ -28,6 +28,7 @@ class AnsiScreen:
         self.size: tuple[int, int] = (0, 0)
         self._previous: list[str] = []
         self._started = False
+        self._need_clear = False
         self.alt_screen = False
 
     # -- lifecycle -----------------------------------------------------
@@ -41,7 +42,13 @@ class AnsiScreen:
         self.console.show_cursor(False)
         self._started = True
         self._previous = []
+        self._need_clear = False
         self.size = (0, 0)
+
+    def invalidate(self) -> None:
+        """Force the next update to clear and repaint the whole frame."""
+        self._previous = []
+        self._need_clear = True
 
     def stop(self) -> None:
         if not self._started:
@@ -74,28 +81,36 @@ class AnsiScreen:
         height = max(1, height)
         lines = self._lines(layout, width, height)
         resized = (width, height) != self.size
+        full = resized or self._need_clear or not self._previous
         chunks: list[str] = []
-        if resized or not self._previous:
-            if resized and self._started:
-                # Clear once after a resize; normal frames never clear.
-                chunks.append("\x1b[2J")
+        if full:
+            chunks.append("\x1b[2J")
             for row, line in enumerate(lines, 1):
-                # Every line is padded to the full width, so there is no
-                # stale tail to erase.  Avoid EL (erase-line) here: writing a
-                # full-width line may leave the terminal in a "wrap pending"
-                # state, and EL could then clear the start of the next row.
+                # Every line is padded to the full width.  The small render
+                # margin in the app keeps the bottom-right cell untouched.
                 chunks.append(f"\x1b[{row};1H{line}\x1b[0m")
         else:
             for row, line in enumerate(lines, 1):
                 if row > len(self._previous) or line != self._previous[row - 1]:
-                    chunks.append(f"\x1b[{row};1H{line}\x1b[0m")
+                    # Erase the row first in case the old frame had a stale
+                    # tail after a resize or a terminal reflow.
+                    chunks.append(f"\x1b[{row};1H\x1b[2K{line}\x1b[0m")
         if chunks:
-            self.file.write("".join(chunks))
+            # Re-assert "no autowrap" and use synchronized output where the
+            # terminal supports it.  Both protect the frame from a bottom-right
+            # cell scroll/wrap and from a partially painted redraw.
+            payload = (
+                "\x1b[?2026h\x1b[?7l"
+                + "".join(chunks)
+                + "\x1b[?2026l"
+            )
+            self.file.write(payload)
             try:
                 self.file.flush()
             except Exception:
                 pass
         self._previous = lines
+        self._need_clear = False
         self.size = (width, height)
 
     # -- snapshot helpers ---------------------------------------------

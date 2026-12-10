@@ -6,7 +6,7 @@ keyboard hook records physical chord (并击) telemetry.  A small built-in
 code-table mode remains available with --mode chord, but is not required.
 """
 
-__version__ = "0.16.0"
+__version__ = "0.16.1"
 __app_name__ = "心流跟打器"
 __app_name_en__ = "XinLiu TUI"
 __tagline__ = "让并击进入心流"

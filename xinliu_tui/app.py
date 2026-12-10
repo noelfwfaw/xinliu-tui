@@ -115,6 +115,8 @@ class App:
         self._last_saved_size: tuple[int, int] | None = None
         self._last_size_check = 0.0
         self._last_focus_check = 0.0
+        self._last_focus: bool | None = None
+        self._force_redraw = False
         self._fkey_t: dict[str, float] = {}
         self._ime_visual_last = 0.0
         self._ime_visual_start = 0.0
@@ -164,10 +166,11 @@ class App:
             len(self.state.segment),
         )
         screen = AnsiScreen(self.console)
-        layout = build_layout(self.state, width, height)
+        render_width = max(20, width - 1)
+        layout = build_layout(self.state, render_width, height)
         try:
             screen.start()
-            screen.update(layout, width, height)
+            screen.update(layout, render_width, height)
             self._last_render = time.perf_counter()
             while not self._quit:
                 events = self.backend.poll(timeout=0.02)
@@ -264,10 +267,17 @@ class App:
                     w, h = self.backend.size()
                     if (w, h) != (self._pending_width, self._pending_height):
                         self._pending_width, self._pending_height = w, h
-                    layout = build_layout(self.state, self._pending_width, self._pending_height)
+                    if self._force_redraw:
+                        screen.invalidate()
+                        self._force_redraw = False
+                        self.state._dirty = True
+                    render_w = max(20, self._pending_width - 1)
+                    layout = build_layout(
+                        self.state, render_w, self._pending_height
+                    )
                     self.state._dirty = False
                     self._last_render = now
-                    screen.update(layout, self._pending_width, self._pending_height)
+                    screen.update(layout, render_w, self._pending_height)
                     if urgent:
                         self._ime_visual_last = 0.0
                         self._ime_visual_start = 0.0
@@ -614,6 +624,10 @@ class App:
             return True
         if key == "s" and ev.ctrl:
             self.save(auto=False)
+            return True
+        if key == "l" and ev.ctrl:
+            self._force_redraw = True
+            self.state._dirty = True
             return True
         if key == "backspace" and ev.ctrl:
             if self.state.engine is not None:
@@ -1748,6 +1762,7 @@ class App:
                 self.save(auto=True)
             if self.state.history:
                 self.state.set_message("完成 · 成绩已加入下方历史 · 点击行看详情", 6.0)
+            self._force_redraw = True
             self._remember_progress(self.state.segment_index + 1)
         self.state._dirty = True
 
@@ -1858,6 +1873,15 @@ class App:
         return len(ev.key) == 1 and ev.key not in ("\x1b",)
 
     def _check_focus_pause(self, now: float) -> None:
+        if now - self._last_focus_check < 0.2:
+            return
+        self._last_focus_check = now
+        focused = window_has_focus()
+        if focused and self._last_focus is False:
+            # Terminals can redraw a background window badly (or reflow it on
+            # resize); repaint the full frame when it becomes active again.
+            self._force_redraw = True
+        self._last_focus = focused
         if not self.cfg.pause_on_blur:
             return
         if (
@@ -1867,10 +1891,7 @@ class App:
             or self.state.session.pos == 0
         ):
             return
-        if now - self._last_focus_check < 0.2:
-            return
-        self._last_focus_check = now
-        if not window_has_focus():
+        if not focused:
             self.pause(now, auto=True)
 
     def pause(self, now: float, auto: bool = False) -> None:
